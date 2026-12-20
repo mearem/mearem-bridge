@@ -37,6 +37,7 @@ account can be restricted for it. That is yours to weigh.
 Go 1.26 or later (an older `go` fetches it) and a C compiler:
 
     ./build.sh          # writes bin/mearem-bridge-whatsapp
+    ./notices.sh        # writes bin/THIRD-PARTY-NOTICES.txt, to hand on with the programs
     GOEXPERIMENT=jsonv2 go test ./...
 
 ## The protocol

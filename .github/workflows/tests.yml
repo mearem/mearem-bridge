@@ -1,0 +1,26 @@
+name: Tests
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    runs-on: macos-15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+      - name: Format
+        run: test -z "$(gofmt -l .)"
+      - name: Vet
+        run: GOEXPERIMENT=jsonv2 go vet ./...
+      - name: Test
+        run: GOEXPERIMENT=jsonv2 go test ./...
+      - name: Build, with the licences of what is built in
+        run: ./build.sh && ./notices.sh
