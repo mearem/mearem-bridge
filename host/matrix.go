@@ -15,6 +15,7 @@ import (
 	"errors"
 	"fmt"
 	"os"
+	"sort"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -238,6 +239,8 @@ func (m *Matrix) chat(ctx context.Context, portal *bridgev2.Portal, members []id
 		}
 		evt.Participants = append(evt.Participants, who)
 	}
+	// The bridge names them in no order: the same chat is said the same way each time.
+	sort.Slice(evt.Participants, func(i, j int) bool { return evt.Participants[i].UserID < evt.Participants[j].UserID })
 	return evt
 }
 
