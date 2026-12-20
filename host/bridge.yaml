@@ -1,0 +1,35 @@
+# How bridgev2 is run by the host. There is no Matrix server behind it, so
+# what is about rooms as a Matrix user would see them is switched off.
+bridge:
+    command_prefix: '!bridge'
+    personal_filtering_spaces: false
+    # A chat of two is named after the other person.
+    private_chat_portal_meta: true
+    async_events: false
+    # Each account has its own chats: a chat's id then names its account.
+    split_portals: true
+    bridge_status_notices: none
+    tag_only_on_create: true
+    mute_only_on_create: true
+    portal_event_buffer: 64
+    # A person's phone number or address is kept with them: it is what
+    # mearem matches a chat to an address book card by.
+    phone_numbers_in_profile: true
+    cleanup_on_logout:
+        enabled: false
+    relay:
+        enabled: false
+    portal_create_filter:
+        mode: deny
+        list: []
+    permissions:
+        "*": admin
+backfill:
+    enabled: true
+    max_initial_messages: 100000
+    max_catchup_messages: 100000
+    unread_hours_threshold: -1
+    threads:
+        max_initial_messages: 1000
+    queue:
+        enabled: false
