@@ -7,6 +7,7 @@ import (
 	"path/filepath"
 	"testing"
 
+	"maunium.net/go/mautrix/bridgev2/status"
 	"maunium.net/go/mautrix/event"
 )
 
@@ -90,5 +91,17 @@ func TestGhostIDsSurviveTheirDisguise(t *testing.T) {
 	}
 	if _, ok := m.ParseGhostMXID(Owner); ok {
 		t.Error("the owner is nobody's ghost")
+	}
+}
+
+func TestAnAccountsStatusSaysWhatMendsIt(t *testing.T) {
+	for want, state := range map[string]status.BridgeState{
+		"connected":       {StateEvent: status.StateConnected},
+		"bad_credentials": {StateEvent: status.StateBadCredentials, Error: "wa-logged-out"},
+		"client_outdated": {StateEvent: status.StateBadCredentials, Error: "wa-client-outdated"},
+	} {
+		if got := accountStatus(&state); got != want {
+			t.Errorf("%+v: got %q, want %q", state, got, want)
+		}
 	}
 }

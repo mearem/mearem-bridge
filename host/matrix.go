@@ -104,7 +104,7 @@ func (m *Matrix) SendBridgeStatus(ctx context.Context, state *status.BridgeState
 		name = state.RemoteName
 	}
 	m.emit(&ChatEvent{Kind: KindAccount, AccountID: m.accountID(state.RemoteID), Network: m.display,
-		UserName: name, Status: strings.ToLower(string(state.StateEvent))})
+		UserName: name, Status: accountStatus(state)})
 	return nil
 }
 func (m *Matrix) SendMessageStatus(ctx context.Context, st *bridgev2.MessageStatus, evt *bridgev2.MessageStatusEventInfo) {
@@ -438,3 +438,14 @@ func (i *intent) GetEvent(ctx context.Context, roomID id.RoomID, eventID id.Even
 }
 
 func networkidUser(s string) networkid.UserID { return networkid.UserID(s) }
+
+// accountStatus is how an account stands, in a word: the bridge's state
+// ("connected", "bad_credentials" once the network has signed it out), or
+// "client_outdated" when the network refuses this version of the bridge as
+// too old, which only a newer host mends.
+func accountStatus(state *status.BridgeState) string {
+	if strings.Contains(string(state.Error), "client-outdated") {
+		return "client_outdated"
+	}
+	return strings.ToLower(string(state.StateEvent))
+}

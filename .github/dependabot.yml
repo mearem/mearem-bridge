@@ -1,0 +1,17 @@
+# The connectors follow the networks: when WhatsApp changes, a newer
+# mautrix-whatsapp is what keeps a login working. Each update is a pull
+# request, which the tests build before anyone merges it.
+version: 2
+updates:
+  - package-ecosystem: gomod
+    directory: /
+    schedule:
+      interval: daily
+    open-pull-requests-limit: 5
+    groups:
+      mautrix:
+        patterns: ["go.mau.fi/*", "maunium.net/go/mautrix"]
+  - package-ecosystem: github-actions
+    directory: /
+    schedule:
+      interval: weekly
