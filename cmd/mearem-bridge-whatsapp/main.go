@@ -21,9 +21,12 @@ var Version = "dev"
 
 // Laid over the connector's example config.
 const config = `
-# What the phone shows under Linked devices.
+# What the phone shows under Linked devices: "Google Chrome (mearem)".
+# WhatsApp names a linked device by a kind from its own list and shows the
+# name only beside one it knows; with the kind "unknown" the phone says
+# "Other app" and no name at all. Beeper's own bridge is listed the same way.
 os_name: mearem
-browser_name: unknown
+browser_name: chrome
 # A person is called what the owner's own contacts call them, when they do.
 displayname_template: '{{or .FullName .BusinessName .PushName .Phone "Unknown"}}'
 # Stories are not conversations.
