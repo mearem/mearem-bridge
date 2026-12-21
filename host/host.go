@@ -54,6 +54,9 @@ type Options struct {
 	Network bridgev2.NetworkConnector
 	// YAML laid over the connector's own example config.
 	NetworkConfig string
+	// YAML laid over the host's own bridge.yaml: what a network needs
+	// different of the bridge itself (how much history is read). Optional.
+	BridgeConfig string
 	// Where the sessions and the outbox are kept. Created private to the user.
 	StateDir string
 	Version  string
@@ -111,6 +114,9 @@ func (h *Host) start(ctx context.Context) error {
 	}
 	var cfg bridgeconfig.Config
 	if err := yaml.Unmarshal(bridgeYAML, &cfg); err != nil {
+		return fmt.Errorf("bridge config: %w", err)
+	}
+	if err := yaml.Unmarshal([]byte(h.opts.BridgeConfig), &cfg); err != nil {
 		return fmt.Errorf("bridge config: %w", err)
 	}
 	cfg.Bridge.Backfill = cfg.Backfill
@@ -188,10 +194,26 @@ func (h *Host) answer(ctx context.Context, req *request) {
 		return
 	}
 	if err != nil {
-		h.send(map[string]any{"id": *req.ID, "error": err.Error()})
+		h.send(map[string]any{"id": *req.ID, "error": said(err)})
 	} else {
 		h.send(map[string]any{"id": *req.ID, "result": result})
 	}
+}
+
+// said is what went wrong, as its reader shows it to a person: what a
+// connector says of a refusal ("Invalid phone code"), without the code it
+// files it under ("FI.MAU.TELEGRAM.PHONE_CODE_INVALID: ").
+func said(err error) string {
+	var refusal bridgev2.RespError
+	if errors.As(err, &refusal) {
+		if refusal.Err != "" {
+			return refusal.Err
+		}
+		if refusal.ErrCode != "" {
+			return refusal.ErrCode
+		}
+	}
+	return err.Error()
 }
 
 func (h *Host) handle(ctx context.Context, req *request) (any, error) {

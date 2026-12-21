@@ -38,6 +38,10 @@ direct_media_auto_request: false
 history_sync:
     max_initial_conversations: -1
     request_full_sync: true
+    # What the phone did not send when the device was linked (it says so of
+    # each chat) is asked of it afterwards, through the backfill queue: fifty
+    # messages a request, one chat at a time, while the phone is reachable.
+    backwards_on_demand: true
     media_requests:
         auto_request_media: false
 `

@@ -15,7 +15,8 @@ started it.
 It is the part of [mearem](https://mearem.com) that reads a chat network
 directly. mearem is a Mac app that keeps an index of your own mail and chats
 on your own Mac; this program is how it can read your WhatsApp account as a
-linked device, without Beeper or any server in between.
+linked device, or your Telegram account as one more of its devices, without
+Beeper or any server in between.
 
 ## What it does and does not do
 
@@ -37,18 +38,42 @@ account can be restricted for it. That is yours to weigh.
 | Program | Network | Connector |
 |---|---|---|
 | `mearem-bridge-whatsapp` | WhatsApp | `go.mau.fi/mautrix-whatsapp` v0.2612.0 |
+| `mearem-bridge-telegram` | Telegram | `go.mau.fi/mautrix-telegram` v0.2612.0 |
+
+Telegram asks every program that speaks its API to name itself with an
+`api_id` and `api_hash` of its own, which whoever distributes the program
+gets at [my.telegram.org/apps](https://my.telegram.org/apps). None is in this
+repository: `mearem-bridge-telegram` takes them from its environment,
+`MEAREM_TELEGRAM_API_ID` and `MEAREM_TELEGRAM_API_HASH`, and does not start
+without them. Secret chats, which Telegram keeps on the device they were
+started on, it cannot read.
+
+## How much history is read
+
+All of it that the network gives, slowly. A chat's latest messages are read
+when the chat is first seen; the rest is read backwards through bridgev2's
+backfill queue, a hundred messages a request and one chat at a time, and goes
+on from where it was after a restart.
+
+- **WhatsApp** gives a newly linked device about a year. What the phone says
+  it kept back is then asked of it, fifty messages a request, while the phone
+  is reachable (`backwards_on_demand`).
+- **Telegram** keeps everything. Every chat of the account is read; a chat of
+  two and an ordinary group to their beginning, a supergroup to its latest
+  5,000 messages and a channel to its latest 2,000.
 
 ## Building
 
 Go 1.26 or later (an older `go` fetches it) and a C compiler:
 
-    ./build.sh          # writes bin/mearem-bridge-whatsapp
+    ./build.sh          # writes bin/mearem-bridge-whatsapp and bin/mearem-bridge-telegram
     ./notices.sh        # writes bin/THIRD-PARTY-NOTICES.txt, to hand on with the programs
     GOEXPERIMENT=jsonv2 go test ./...
 
 ## The protocol
 
-One JSON object a line. `mearem-bridge-whatsapp <state directory>`, then:
+One JSON object a line. `mearem-bridge-whatsapp <state directory>` (or
+`-telegram`), then:
 
     → {"id": 1, "method": "hello", "params": {"protocol": 1}}
     ← {"id": 1, "result": {"protocol": 1, "network": "whatsapp", "name": "WhatsApp", "version": "…"}}
@@ -62,8 +87,11 @@ One JSON object a line. `mearem-bridge-whatsapp <state directory>`, then:
 | `accounts` | The accounts signed in: `account_id`, `user_name`, `status`. |
 | `subscribe {since}` | Send every event after the cursor, a batch at a time. |
 | `ack {cursor}` | The batch that came with this cursor is stored: send the next. |
-| `login.flows`, `login.start {flow_id}`, `login.wait`, `login.submit {input}`, `login.cookies {cookies}`, `login.cancel` | bridgev2's login steps, passed through as they are (a QR code, a field, cookies). |
+| `login.flows`, `login.start {flow_id}`, `login.wait`, `login.submit {input}`, `login.cookies {cookies}`, `login.cancel` | bridgev2's login steps, passed through as they are (a QR code, a field, cookies). WhatsApp's is a QR code (`qr`); Telegram's is a QR code (`qr`) or the account's number and the code Telegram sends (`phone`), either followed by the account's password if it has one. |
 | `logout {account_id}` | Signs out, and removes the linked device at the network. |
+
+An `error` is what went wrong in words for a person: a connector's refusal
+is given without the code it files it under.
 
 An event is kept until it is acknowledged, so a reader that stops half way
 loses nothing; it may be sent the same event twice and must store it once.

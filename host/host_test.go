@@ -4,8 +4,12 @@
 package host
 
 import (
+	"errors"
+	"fmt"
 	"path/filepath"
 	"testing"
+
+	"maunium.net/go/mautrix/bridgev2"
 
 	"maunium.net/go/mautrix/bridgev2/status"
 	"maunium.net/go/mautrix/event"
@@ -102,6 +106,24 @@ func TestAnAccountsStatusSaysWhatMendsIt(t *testing.T) {
 	} {
 		if got := accountStatus(&state); got != want {
 			t.Errorf("%+v: got %q, want %q", state, got, want)
+		}
+	}
+}
+
+func TestWhatWentWrongIsSaidWithoutTheCodeItIsFiledUnder(t *testing.T) {
+	refusal := bridgev2.RespError{ErrCode: "FI.MAU.TELEGRAM.PHONE_CODE_INVALID", Err: "Invalid phone code"}
+	for _, c := range []struct {
+		err  error
+		said string
+	}{
+		{refusal, "Invalid phone code"},
+		{fmt.Errorf("failed to submit code: %w", refusal), "Invalid phone code"},
+		// A refusal with nothing to say for itself is still named.
+		{bridgev2.RespError{ErrCode: "M_UNKNOWN"}, "M_UNKNOWN"},
+		{errors.New("no login is under way"), "no login is under way"},
+	} {
+		if got := said(c.err); got != c.said {
+			t.Errorf("%v: said %q, not %q", c.err, got, c.said)
 		}
 	}
 }
