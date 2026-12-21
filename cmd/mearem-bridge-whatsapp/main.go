@@ -13,7 +13,7 @@ import (
 
 	"go.mau.fi/mautrix-whatsapp/pkg/connector"
 
-	"github.com/turbo-labs/mearem-bridge/host"
+	"github.com/mearem/mearem-bridge/host"
 )
 
 // Set at build time with -X.

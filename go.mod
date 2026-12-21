@@ -1,4 +1,4 @@
-module github.com/turbo-labs/mearem-bridge
+module github.com/mearem/mearem-bridge
 
 go 1.26.0
 

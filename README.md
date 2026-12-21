@@ -1,5 +1,11 @@
 # mearem-bridge
 
+The open-source part of [mearem](https://mearem.com), the Mac app that gives
+your AI a memory of every LinkedIn, email and WhatsApp conversation, kept on
+your own Mac.
+
+[mearem.com](https://mearem.com) · [Connect WhatsApp to mearem](https://mearem.com/guides/whatsapp) · [Privacy](https://mearem.com/privacy#whatsapp)
+
 Runs a bridge from the Matrix ecosystem ([mautrix](https://github.com/mautrix),
 on `bridgev2`) with **no Matrix homeserver**: the bridge's Matrix side is
 replaced by a stand-in that turns the rooms and events the bridge would have
@@ -71,4 +77,12 @@ GNU Affero General Public License, version 3 or later (`LICENSE`), as the
 connectors it links are. Copyright © 2026 Turbo Labs, LLC.
 
 mearem itself is a separate program and is not covered by this licence: it
-starts this one and reads its output.
+starts this one and reads its output. Each version of mearem carries a tagged
+version of this program, names it in its Acknowledgements, and links to the
+source at that tag here.
+
+## Questions and problems
+
+Open an issue here for this program. For the Mac app, write to
+support@mearem.com. Please report a security problem by email, not in an
+issue.
