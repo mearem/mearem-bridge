@@ -31,5 +31,13 @@ backfill:
     unread_hours_threshold: -1
     threads:
         max_initial_messages: 1000
+    # Once a chat's latest messages are read, the rest of its history is
+    # read backwards, a batch at a time and one chat at a time, until the
+    # network has no more: an index wants the whole conversation, and asking
+    # slowly is what keeps the network from refusing. A task for each chat is
+    # kept by the bridge, so this goes on from where it was after a restart.
     queue:
-        enabled: false
+        enabled: true
+        batch_size: 100
+        batch_delay: 20
+        max_batches: -1
