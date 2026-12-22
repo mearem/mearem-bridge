@@ -49,6 +49,40 @@ type Matrix struct {
 	log     zerolog.Logger
 	rooms   sync.Map // id.RoomID -> networkid.PortalKey
 	counter atomic.Int64
+	// Options.LeaveOut.
+	leaveOut func(portal *bridgev2.Portal) bool
+}
+
+// TypeLeftOut is the type of a chat nothing is passed on of.
+const TypeLeftOut = "left_out"
+
+func (m *Matrix) leftOut(portal *bridgev2.Portal) bool {
+	return m.leaveOut != nil && portal != nil && m.leaveOut(portal)
+}
+
+// sayLeftOut emits, for every chat the bridge knows that is left out, the
+// chat event that says so.
+func (m *Matrix) sayLeftOut(ctx context.Context) {
+	if m.leaveOut == nil {
+		return
+	}
+	portals, err := m.br.DB.Portal.GetAll(ctx)
+	if err != nil {
+		m.log.Err(err).Msg("The chats could not be listed to say which are left out")
+		return
+	}
+	for _, stored := range portals {
+		portal, err := m.br.GetExistingPortalByKey(ctx, stored.PortalKey)
+		if err != nil || !m.leftOut(portal) {
+			continue
+		}
+		if evt := m.chat(ctx, portal, nil); evt != nil {
+			if err = m.emit(evt); err != nil {
+				m.log.Err(err).Msg("A chat could not be said to be left out")
+				return
+			}
+		}
+	}
 }
 
 var _ bridgev2.MatrixConnector = (*Matrix)(nil)
@@ -223,6 +257,11 @@ func (m *Matrix) chat(ctx context.Context, portal *bridgev2.Portal, members []id
 	account := m.accountID(login.ID)
 	evt := &ChatEvent{Kind: KindChat, AccountID: account, Network: m.display,
 		ChatID: account + ":" + string(portal.ID), NativeID: string(portal.ID), Title: portal.Name, Type: "group"}
+	if m.leftOut(portal) {
+		// Only that it is: not its name, and not who is in it.
+		evt.Type, evt.Title = TypeLeftOut, ""
+		return evt
+	}
 	if portal.RoomType == database.RoomTypeDM {
 		evt.Type = "single"
 	}
@@ -283,6 +322,11 @@ func (m *Matrix) message(ctx context.Context, evtType event.Type, content *event
 	if login == nil {
 		return nil
 	}
+	if m.leaveOut != nil {
+		if portal, err := m.br.GetExistingPortalByKey(ctx, meta.Room); err == nil && m.leftOut(portal) {
+			return nil // a message, an edit or a delete in a chat that is left out
+		}
+	}
 	account := m.accountID(login.ID)
 	messageID := string(meta.ID)
 	if meta.PartID != "" {
@@ -341,7 +385,7 @@ func (i *intent) SendState(ctx context.Context, roomID id.RoomID, evtType event.
 	if evtType.Type == event.StateRoomName.Type {
 		// A chat renamed. Who is in it is left as it was.
 		if portal, err := i.m.br.GetPortalByMXID(ctx, roomID); err == nil && portal != nil {
-			if evt := i.m.chat(ctx, portal, nil); evt != nil {
+			if evt := i.m.chat(ctx, portal, nil); evt != nil && evt.Type != TypeLeftOut {
 				if name, ok := content.Parsed.(*event.RoomNameEventContent); ok && name.Name != "" {
 					evt.Title = name.Name
 				}
@@ -411,11 +455,13 @@ func (i *intent) CreateRoom(ctx context.Context, req *mautrix.ReqCreateRoom) (id
 	}
 	members := append(append([]id.UserID{}, req.BeeperInitialMembers...), req.Invite...)
 	if evt := i.m.chat(ctx, portal, members); evt != nil {
-		if evt.Title == "" {
-			evt.Title = req.Name
-		}
-		if evt.Participants == nil {
-			evt.Participants = []Identity{}
+		if evt.Type != TypeLeftOut {
+			if evt.Title == "" {
+				evt.Title = req.Name
+			}
+			if evt.Participants == nil {
+				evt.Participants = []Identity{}
+			}
 		}
 		if err = i.m.emit(evt); err != nil {
 			return "", err
