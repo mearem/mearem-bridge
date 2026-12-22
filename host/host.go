@@ -57,6 +57,10 @@ type Options struct {
 	// YAML laid over the host's own bridge.yaml: what a network needs
 	// different of the bridge itself (how much history is read). Optional.
 	BridgeConfig string
+	// Says of a chat that it is left out: nothing of it is passed on, and a
+	// chat event of type "left_out" tells the reader to drop what it holds
+	// of it. Optional: a network with nothing to leave out gives none.
+	LeaveOut func(portal *bridgev2.Portal) bool
 	// Where the sessions and the outbox are kept. Created private to the user.
 	StateDir string
 	Version  string
@@ -145,7 +149,8 @@ func (h *Host) start(ctx context.Context) error {
 		return fmt.Errorf("database: %w", err)
 	}
 
-	h.matrix = &Matrix{network: name.NetworkID, display: name.DisplayName, out: h.out, log: h.log}
+	h.matrix = &Matrix{network: name.NetworkID, display: name.DisplayName, out: h.out, log: h.log,
+		leaveOut: h.opts.LeaveOut}
 	// The connectors add their commands to bridgev2's own processor and
 	// accept no other. Nothing can reach it: there is no room to write in.
 	h.br = bridgev2.NewBridge("", db, h.log, &cfg.Bridge, h.matrix, network, commands.NewProcessor)
@@ -159,7 +164,14 @@ func (h *Host) start(ctx context.Context) error {
 	}
 	// Before any new login, and never after one: a login leaves its client
 	// connected, and connecting it again stops it reading history.
-	return h.br.StartLogins(ctx)
+	if err = h.br.StartLogins(ctx); err != nil {
+		return err
+	}
+	// A chat that was read before it was left out is said to be left out
+	// now, so that the reader drops it. Said again at each start: it costs
+	// a line a chat, and the reader may have missed the first.
+	h.matrix.sayLeftOut(ctx)
+	return nil
 }
 
 func (h *Host) send(message any) {

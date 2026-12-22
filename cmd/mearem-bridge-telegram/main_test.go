@@ -74,9 +74,9 @@ func TestTheHistoryReadAtOnceIsSmallAndBigGroupsAreBounded(t *testing.T) {
 	if cfg.Backfill.MaxInitialMessages != 200 || cfg.Backfill.MaxCatchupMessages != 5000 {
 		t.Errorf("history: %+v", cfg.Backfill)
 	}
-	// A chat of two is read to its beginning; a supergroup or a channel is not.
+	// A chat of two is read to its beginning; a supergroup is not, and a channel, which is left out, is asked for least.
 	queue := cfg.Backfill.Queue
-	if queue.BatchDelay != 5 || queue.GetOverride("supergroup") != 50 || queue.GetOverride("channel") != 20 {
+	if queue.BatchDelay != 5 || queue.GetOverride("supergroup") != 50 || queue.GetOverride("channel") != 1 {
 		t.Errorf("the queue: %+v", queue)
 	}
 }

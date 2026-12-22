@@ -59,8 +59,11 @@ on from where it was after a restart.
   it kept back is then asked of it, fifty messages a request, while the phone
   is reachable (`backwards_on_demand`).
 - **Telegram** keeps everything. Every chat of the account is read; a chat of
-  two and an ordinary group to their beginning, a supergroup to its latest
-  5,000 messages and a channel to its latest 2,000.
+  two and an ordinary group to their beginning, and a supergroup to its
+  latest 5,000 messages. A broadcast channel is left out: nothing of it is
+  passed on, and the reader is told to drop what it held of one
+  (`left_out`). The bridge still syncs it, having no setting not to, and is
+  asked for one batch of its history at most.
 
 ## Building
 

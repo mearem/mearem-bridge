@@ -295,3 +295,35 @@ func TestWhatWasHandedOverIsNotHandedOverAgainAfterARestart(t *testing.T) {
 	expect(t, "a message the bridge already has", b.next(1),
 		`{"kind":"message",`+dm+`,"message_id":"m2",`+fromAnn+`,"date":1800000002,"message_type":"TEXT","text":"Or Saturday"}`)
 }
+
+// A chat the network says is left out is said to be, with no name and
+// nobody in it, and nothing written in it is passed on; at a start, what
+// was read of it before is said to be left out again.
+func TestNothingOfAChatThatIsLeftOutIsPassedOn(t *testing.T) {
+	b := newBridged(t)
+	b.next(1)
+	b.host.matrix.leaveOut = func(portal *bridgev2.Portal) bool { return portal.ID == "120363@g.us" }
+
+	b.say("120363@g.us", "n1", ann, firstDay+1, &event.MessageEventContent{MsgType: text, Body: "Today's headlines"})
+	b.say("201@lid", "m1", ann, firstDay+2, &event.MessageEventContent{MsgType: text, Body: "Lunch Friday?"})
+	var kept, left int
+	for _, e := range b.next(4) {
+		if e.NativeID != "120363@g.us" {
+			kept++
+			continue
+		}
+		left++
+		if e.Kind != KindChat || e.Type != TypeLeftOut || e.Title != "" || e.Participants != nil || e.Text != "" {
+			t.Errorf("passed on of a chat that is left out: %+v", e)
+		}
+	}
+	if left == 0 || kept != 3 {
+		t.Errorf("%d events of the chat left out and %d of the other, want some and 3", left, kept)
+	}
+
+	b.host.matrix.sayLeftOut(context.Background())
+	again := b.next(1)
+	if len(again) != 1 || again[0].NativeID != "120363@g.us" || again[0].Type != TypeLeftOut {
+		t.Errorf("said at a start: %+v", again)
+	}
+}
