@@ -16,8 +16,8 @@ It is the part of [mearem](https://mearem.com) that reads a chat network
 directly. mearem is a Mac app that keeps an index of your own mail and chats
 on your own Mac; this program is how it can read your WhatsApp account as a
 linked device, your Telegram account as one more of its devices, or your
-direct messages on Instagram or on X as a browser you signed in with, without
-Beeper or any server in between.
+messages on Instagram, on X or on LinkedIn as a browser you signed in with,
+without Beeper or any server in between.
 
 ## What it does and does not do
 
@@ -43,6 +43,7 @@ account can be restricted for it. That is yours to weigh.
 | `mearem-bridge-telegram` | Telegram | `go.mau.fi/mautrix-telegram` v0.2612.0 |
 | `mearem-bridge-instagram` | Instagram | `go.mau.fi/mautrix-meta` v0.2612.0 (its `igconnector`) |
 | `mearem-bridge-x` | X (Twitter) | `go.mau.fi/mautrix-twitter` v0.2612.0 |
+| `mearem-bridge-linkedin` | LinkedIn | `go.mau.fi/mautrix-linkedin` at `095f5815` (2026-12-22), the first on this `bridgev2`; no release has it yet |
 
 Telegram asks every program that speaks its API to name itself with an
 `api_id` and `api_hash` of its own, which whoever distributes the program
@@ -80,6 +81,18 @@ Google or Apple account, want a browser it drives unseen and are passed on as
 they are; they have not been tried. The program calls the network `twitter`
 in its ids, as the connector does, and `X` by name.
 
+LinkedIn has no linked devices. `mearem-bridge-linkedin` is signed in with
+what a browser signed in to linkedin.com sends with its requests to
+`www.linkedin.com`, handed over once with `login.cookies`: the `Cookie`
+header, the `X-LI-Track` and `X-LI-Page-Instance` headers, and the browser's
+own `User-Agent` (and `Sec-Ch-Ua` headers, if it sends them) so that the
+program goes on naming itself as that browser did. The `cookies` step says
+which, as bridgev2 describes it. The session is that browser's: signing out
+there, or LinkedIn ending it, ends it here, and the account then says
+`bad_credentials` until it is signed in again. The connector's other way in,
+the account's email and password (`password`), is passed on as it is; it is
+not the one mearem uses.
+
 ## How much history is read
 
 All of it that the network gives, slowly. A chat's latest messages are read
@@ -109,18 +122,25 @@ on from where it was after a restart.
   picture is fetched once, from X's media servers, and dropped, as for
   Instagram.
 
+- **LinkedIn** is asked for nothing in a burst. Every conversation of the
+  inbox is there when the account is connected, with nothing in it: no
+  messages are fetched as a conversation is first seen. They follow through
+  the queue, the newest conversation first, twenty messages a request and a
+  request every 20 seconds. A person's picture is fetched once, from
+  LinkedIn's media servers, and dropped, as for Instagram.
+
 ## Building
 
 Go 1.26 or later (an older `go` fetches it) and a C compiler:
 
-    ./build.sh          # writes bin/mearem-bridge-whatsapp, -telegram, -instagram and -x
+    ./build.sh          # writes bin/mearem-bridge-whatsapp, -telegram, -instagram, -x and -linkedin
     ./notices.sh        # writes bin/THIRD-PARTY-NOTICES.txt, to hand on with the programs
     GOEXPERIMENT=jsonv2 go test ./...
 
 ## The protocol
 
 One JSON object a line. `mearem-bridge-whatsapp <state directory>` (or
-`-telegram`, `-instagram`, `-x`), then:
+`-telegram`, `-instagram`, `-x`, `-linkedin`), then:
 
     → {"id": 1, "method": "hello", "params": {"protocol": 1}}
     ← {"id": 1, "result": {"protocol": 1, "network": "whatsapp", "name": "WhatsApp", "version": "…"}}
@@ -134,7 +154,7 @@ One JSON object a line. `mearem-bridge-whatsapp <state directory>` (or
 | `accounts` | The accounts signed in: `account_id`, `user_name`, `status`. |
 | `subscribe {since, hold}` | Send every event after the cursor, a batch at a time. `hold` names accounts whose chats and messages are not to be sent for now: they are kept, however far the cursor goes, and sent once a later `subscribe` no longer names the account. What an account says of itself (its name, its state) is sent all the same. |
 | `ack {cursor}` | The batch that came with this cursor is stored: send the next. |
-| `login.flows`, `login.start {flow_id}`, `login.wait`, `login.submit {input}`, `login.cookies {cookies}`, `login.cancel` | bridgev2's login steps, passed through as they are (a QR code, a field, cookies). WhatsApp's is a QR code (`qr`); Telegram's is a QR code (`qr`) or the account's number and the code Telegram sends (`phone`), either followed by the account's password if it has one. Instagram's is a signed-in browser's cookies (`instagram`), or the account's username and password (`instagram-password`, `android`) and what Instagram asks after them. X's is a signed-in browser's cookies (`cookies`), then the passcode of the account's Chat. |
+| `login.flows`, `login.start {flow_id}`, `login.wait`, `login.submit {input}`, `login.cookies {cookies}`, `login.cancel` | bridgev2's login steps, passed through as they are (a QR code, a field, cookies). WhatsApp's is a QR code (`qr`); Telegram's is a QR code (`qr`) or the account's number and the code Telegram sends (`phone`), either followed by the account's password if it has one. Instagram's is a signed-in browser's cookies (`instagram`), or the account's username and password (`instagram-password`, `android`) and what Instagram asks after them. X's is a signed-in browser's cookies (`cookies`), then the passcode of the account's Chat. LinkedIn's is a signed-in browser's headers (`cookies`). |
 | `logout {account_id}` | Signs out, and removes the linked device at the network. |
 
 An `error` is what went wrong in words for a person: a connector's refusal
