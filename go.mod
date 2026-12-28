@@ -5,6 +5,7 @@ go 1.26.0
 require (
 	github.com/mattn/go-sqlite3 v1.14.55
 	github.com/rs/zerolog v1.35.1
+	go.mau.fi/mautrix-linkedin v0.2611.1-0.20261222153756-095f58151772
 	go.mau.fi/mautrix-meta v0.2612.0
 	go.mau.fi/mautrix-telegram v0.2612.0
 	go.mau.fi/mautrix-twitter v0.2612.0
