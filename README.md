@@ -16,8 +16,8 @@ It is the part of [mearem](https://mearem.com) that reads a chat network
 directly. mearem is a Mac app that keeps an index of your own mail and chats
 on your own Mac; this program is how it can read your WhatsApp account as a
 linked device, your Telegram account as one more of its devices, or your
-Instagram direct messages as a browser you signed in with, without Beeper or
-any server in between.
+direct messages on Instagram or on X as a browser you signed in with, without
+Beeper or any server in between.
 
 ## What it does and does not do
 
@@ -27,9 +27,10 @@ any server in between.
 - It reads. It has no method that sends a message.
 - Attachments are kept by name only: nothing is downloaded, and nobody's
   avatar is fetched.
-- Sessions (the keys of the linked device, or a browser's cookies) are kept in the state directory
-  you name, in SQLite, unencrypted. Protect that directory as you would the
-  account.
+- Sessions (the keys of the linked device, or a browser's cookies, and for X
+  the keys of the account's encrypted conversations) are kept in the state
+  directory you name, in SQLite, unencrypted. Protect that directory as you
+  would the account.
 
 Using a chat network this way may be against its terms of service, and an
 account can be restricted for it. That is yours to weigh.
@@ -41,6 +42,7 @@ account can be restricted for it. That is yours to weigh.
 | `mearem-bridge-whatsapp` | WhatsApp | `go.mau.fi/mautrix-whatsapp` v0.2612.0 |
 | `mearem-bridge-telegram` | Telegram | `go.mau.fi/mautrix-telegram` v0.2612.0 |
 | `mearem-bridge-instagram` | Instagram | `go.mau.fi/mautrix-meta` v0.2612.0 (its `igconnector`) |
+| `mearem-bridge-x` | X (Twitter) | `go.mau.fi/mautrix-twitter` v0.2612.0 |
 
 Telegram asks every program that speaks its API to name itself with an
 `api_id` and `api_hash` of its own, which whoever distributes the program
@@ -61,6 +63,22 @@ no password, only the session Instagram answers with. The session is ended
 by Instagram when it chooses, and the account then says `bad_credentials`
 until it is signed in again. The browser's way is the one mearem uses, and
 the one that has been tried on an account.
+
+X has no linked devices either. `mearem-bridge-x` is signed in with the
+session cookies of a browser signed in to x.com, handed over once with
+`login.cookies` (`ct0` and `auth_token`). X then asks for the passcode of the
+account's Chat, with `login.submit` (`pin`): X keeps the keys of the
+account's encrypted conversations under it, and they are recovered with it,
+once. The program keeps the keys and not the passcode. An account that never
+opened Chat at X has no passcode and no keys, and the connector would make
+both and register them at X: this program does not, and says where a
+passcode is chosen. (The step is known by what the connector found when the
+cookies were taken; had X not answered it then, the connector would ask for
+a passcode as if there were one and make one when it is typed, which is not
+caught.) The connector's other ways in, by username and password or by a
+Google or Apple account, want a browser it drives unseen and are passed on as
+they are; they have not been tried. The program calls the network `twitter`
+in its ids, as the connector does, and `X` by name.
 
 ## How much history is read
 
@@ -84,19 +102,25 @@ on from where it was after a restart.
   is kept as what the message says of it and is not fetched. A person's
   picture is fetched once, from Instagram's media servers, and dropped: the
   connector has no setting not to.
+- **X** gives the conversations of Chat a page at a time, and the ones it
+  still keeps the old way from an inbox of their own, every page of it
+  (`conversation_sync_limit: -1`; upstream stops at twenty conversations),
+  asked one after another with no pause the connector offers. A person's
+  picture is fetched once, from X's media servers, and dropped, as for
+  Instagram.
 
 ## Building
 
 Go 1.26 or later (an older `go` fetches it) and a C compiler:
 
-    ./build.sh          # writes bin/mearem-bridge-whatsapp, -telegram and -instagram
+    ./build.sh          # writes bin/mearem-bridge-whatsapp, -telegram, -instagram and -x
     ./notices.sh        # writes bin/THIRD-PARTY-NOTICES.txt, to hand on with the programs
     GOEXPERIMENT=jsonv2 go test ./...
 
 ## The protocol
 
 One JSON object a line. `mearem-bridge-whatsapp <state directory>` (or
-`-telegram`, `-instagram`), then:
+`-telegram`, `-instagram`, `-x`), then:
 
     → {"id": 1, "method": "hello", "params": {"protocol": 1}}
     ← {"id": 1, "result": {"protocol": 1, "network": "whatsapp", "name": "WhatsApp", "version": "…"}}
@@ -110,7 +134,7 @@ One JSON object a line. `mearem-bridge-whatsapp <state directory>` (or
 | `accounts` | The accounts signed in: `account_id`, `user_name`, `status`. |
 | `subscribe {since}` | Send every event after the cursor, a batch at a time. |
 | `ack {cursor}` | The batch that came with this cursor is stored: send the next. |
-| `login.flows`, `login.start {flow_id}`, `login.wait`, `login.submit {input}`, `login.cookies {cookies}`, `login.cancel` | bridgev2's login steps, passed through as they are (a QR code, a field, cookies). WhatsApp's is a QR code (`qr`); Telegram's is a QR code (`qr`) or the account's number and the code Telegram sends (`phone`), either followed by the account's password if it has one. Instagram's is a signed-in browser's cookies (`instagram`), or the account's username and password (`instagram-password`, `android`) and what Instagram asks after them. |
+| `login.flows`, `login.start {flow_id}`, `login.wait`, `login.submit {input}`, `login.cookies {cookies}`, `login.cancel` | bridgev2's login steps, passed through as they are (a QR code, a field, cookies). WhatsApp's is a QR code (`qr`); Telegram's is a QR code (`qr`) or the account's number and the code Telegram sends (`phone`), either followed by the account's password if it has one. Instagram's is a signed-in browser's cookies (`instagram`), or the account's username and password (`instagram-password`, `android`) and what Instagram asks after them. X's is a signed-in browser's cookies (`cookies`), then the passcode of the account's Chat. |
 | `logout {account_id}` | Signs out, and removes the linked device at the network. |
 
 An `error` is what went wrong in words for a person: a connector's refusal
