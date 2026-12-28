@@ -12,7 +12,7 @@
 //	from the host:  {"id": 1, "result": {...}}   or   {"id": 1, "error": "..."}
 //	from the host:  {"method": "events", "params": {"events": [...], "cursor": "..."}}
 //
-// Methods: hello, accounts, subscribe {since}, ack {cursor}, login.flows,
+// Methods: hello, accounts, subscribe {since, hold}, ack {cursor}, login.flows,
 // login.start {flow_id}, login.wait, login.submit {input}, login.cookies
 // {cookies}, login.cancel, logout {account_id}. After subscribe the host
 // sends "events", one batch at a time: the next comes when the last was
@@ -254,11 +254,15 @@ func (h *Host) handle(ctx context.Context, req *request) (any, error) {
 	case "subscribe":
 		var p struct {
 			Since string `json:"since"`
+			// The accounts whose chats and messages are not to be sent for
+			// now: they are kept, and sent once a later subscribe leaves
+			// the account out of this.
+			Hold []string `json:"hold"`
 		}
 		if err := params(&p); err != nil {
 			return nil, err
 		}
-		h.subscribe(h.out.Seq(p.Since))
+		h.subscribe(h.out.Seq(p.Since), p.Hold)
 		return map[string]any{}, nil
 	case "ack":
 		var p struct {
@@ -287,6 +291,10 @@ func (h *Host) handle(ctx context.Context, req *request) (any, error) {
 			if h.matrix.accountID(login.ID) == p.AccountID {
 				// Tells the network too: the linked device is removed there.
 				login.Logout(ctx)
+				// What was kept of it for a reader that held it back is nobody's now.
+				if err := h.out.Drop(p.AccountID); err != nil {
+					h.log.Err(err).Msg("Could not drop what was kept of the account")
+				}
 				return map[string]any{}, nil
 			}
 		}
@@ -400,7 +408,7 @@ func (h *Host) afterStep(step *bridgev2.LoginStep, err error) (any, error) {
 
 // -- handing the events over ---------------------------------------------------------
 
-func (h *Host) subscribe(since int64) {
+func (h *Host) subscribe(since int64, hold []string) {
 	h.pumpLock.Lock()
 	defer h.pumpLock.Unlock()
 	if h.stopPump != nil {
@@ -412,15 +420,15 @@ func (h *Host) subscribe(since int64) {
 	case <-h.acks:
 	default:
 	}
-	go h.pump(ctx, since)
+	go h.pump(ctx, since, hold)
 }
 
-func (h *Host) pump(ctx context.Context, cursor int64) {
-	if err := h.out.Forget(cursor); err != nil {
+func (h *Host) pump(ctx context.Context, cursor int64, hold []string) {
+	if err := h.out.Forget(cursor, hold); err != nil {
 		h.log.Err(err).Msg("Could not drop the events already stored")
 	}
 	for {
-		queued, err := h.out.After(cursor, batch)
+		queued, err := h.out.Next(batch, hold)
 		if err != nil {
 			h.log.Err(err).Msg("Could not read the outbox")
 			queued = nil
@@ -440,7 +448,9 @@ func (h *Host) pump(ctx context.Context, cursor int64) {
 		}
 		last := queued[len(queued)-1].Seq
 		h.send(map[string]any{"method": "events", "params": map[string]any{
-			"events": events, "cursor": h.out.Cursor(last)}})
+			// The cursor never goes back: a batch of what was held back is
+			// from before it, and is said to be as far as the reader is.
+			"events": events, "cursor": h.out.Cursor(max(cursor, last))}})
 		for acked := int64(-1); acked < last; {
 			select {
 			case <-ctx.Done():
@@ -448,8 +458,10 @@ func (h *Host) pump(ctx context.Context, cursor int64) {
 			case acked = <-h.acks:
 			}
 		}
-		cursor = last
-		if err = h.out.Forget(cursor); err != nil {
+		// What was held back while its account was comes from before the
+		// cursor: the cursor never goes back for it.
+		cursor = max(cursor, last)
+		if err = h.out.Forget(last, hold); err != nil {
 			h.log.Err(err).Msg("Could not drop the events already stored")
 		}
 	}

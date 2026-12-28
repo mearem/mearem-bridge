@@ -4,9 +4,12 @@
 package host
 
 import (
+	"database/sql"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"path/filepath"
+	"slices"
 	"testing"
 
 	"maunium.net/go/mautrix/bridgev2"
@@ -50,7 +53,7 @@ func TestOutboxKeepsAnEventUntilItIsStored(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	queued, _ := out.After(0, 2)
+	queued, _ := out.Next(2, nil)
 	if len(queued) != 2 || queued[0].Seq >= queued[1].Seq {
 		t.Fatalf("first batch: %+v", queued)
 	}
@@ -59,7 +62,7 @@ func TestOutboxKeepsAnEventUntilItIsStored(t *testing.T) {
 		t.Fatalf("cursor %q does not read back", cursor)
 	}
 	// Stored up to the cursor: those go, the third stays, across a restart.
-	if err = out.Forget(out.Seq(cursor)); err != nil {
+	if err = out.Forget(out.Seq(cursor), nil); err != nil {
 		t.Fatal(err)
 	}
 	epoch := out.Epoch
@@ -71,7 +74,7 @@ func TestOutboxKeepsAnEventUntilItIsStored(t *testing.T) {
 	if out.Epoch != epoch {
 		t.Fatal("the outbox changed its name across a restart")
 	}
-	if rest, _ := out.After(out.Seq(cursor), 10); len(rest) != 1 {
+	if rest, _ := out.Next(10, nil); len(rest) != 1 {
 		t.Fatalf("after the cursor: %+v", rest)
 	}
 	// A cursor that is empty, broken or another outbox's is the beginning.
@@ -80,7 +83,7 @@ func TestOutboxKeepsAnEventUntilItIsStored(t *testing.T) {
 			t.Errorf("cursor %q read as %d", strange, out.Seq(strange))
 		}
 	}
-	if all, _ := out.After(out.Seq("other-2"), 10); len(all) != 1 {
+	if all, _ := out.Next(10, nil); len(all) != 1 {
 		t.Fatalf("from the beginning: %+v", all)
 	}
 }
@@ -125,5 +128,94 @@ func TestWhatWentWrongIsSaidWithoutTheCodeItIsFiledUnder(t *testing.T) {
 		if got := said(c.err); got != c.said {
 			t.Errorf("%v: said %q, not %q", c.err, got, c.said)
 		}
+	}
+}
+
+// What is read of an account its reader holds back is kept, however far the
+// reader goes on with the others, and is handed over once it is held no
+// longer. What an account says of itself is never held.
+func TestAnAccountHeldBackIsKeptUntilItIsTaken(t *testing.T) {
+	out, err := OpenOutbox(filepath.Join(t.TempDir(), "outbox.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer out.Close()
+	add := func(kind, account, id string) {
+		t.Helper()
+		if err := out.Add(&ChatEvent{Kind: kind, AccountID: account, MessageID: id}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	ids := func(queued []Queued) (ids []string) {
+		for _, q := range queued {
+			var evt ChatEvent
+			if err := json.Unmarshal(q.Event, &evt); err != nil {
+				t.Fatal(err)
+			}
+			ids = append(ids, evt.Kind+":"+evt.AccountID+":"+evt.MessageID)
+		}
+		return ids
+	}
+	add(KindAccount, "x:1", "")
+	add(KindAccount, "x:2", "")
+	add(KindMessage, "x:1", "a")
+	add(KindMessage, "x:2", "b")
+	add(KindMessage, "x:1", "c")
+	add(KindMessage, "x:2", "d")
+
+	hold := []string{"x:2"}
+	first, _ := out.Next(10, hold)
+	if got := ids(first); !slices.Equal(got, []string{"account:x:1:", "account:x:2:", "message:x:1:a", "message:x:1:c"}) {
+		t.Fatalf("with x:2 held: %v", got)
+	}
+	// Stored: those go, and what is held stays though the cursor is past it.
+	last := first[len(first)-1].Seq
+	if err = out.Forget(last, hold); err != nil {
+		t.Fatal(err)
+	}
+	if rest, _ := out.Next(10, hold); len(rest) != 0 {
+		t.Fatalf("after storing, still to send: %v", ids(rest))
+	}
+	add(KindMessage, "x:1", "e")
+	// Held no longer: what was kept comes first, from before the cursor, then what is new.
+	if got, _ := out.Next(10, nil); !slices.Equal(ids(got), []string{"message:x:2:b", "message:x:2:d", "message:x:1:e"}) {
+		t.Fatalf("once x:2 is taken: %v", ids(got))
+	}
+	// An account that is gone leaves nothing behind for anyone.
+	if err = out.Drop("x:2"); err != nil {
+		t.Fatal(err)
+	}
+	if got, _ := out.Next(10, nil); !slices.Equal(ids(got), []string{"message:x:1:e"}) {
+		t.Fatalf("after x:2 was dropped: %v", ids(got))
+	}
+	// Several held at once, and none of them.
+	add(KindMessage, "x:3", "f")
+	if got, _ := out.Next(10, []string{"x:1", "x:3"}); len(got) != 0 {
+		t.Fatalf("with both held: %v", ids(got))
+	}
+}
+
+// An outbox from before events named their account is opened as it is: what
+// it kept belongs to no account, and is handed over.
+func TestAnOutboxFromBeforeAccountsWereNamedIsStillRead(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "outbox.db")
+	db, err := sql.Open("sqlite3", "file:"+path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err = db.Exec(`CREATE TABLE outbox (seq INTEGER PRIMARY KEY AUTOINCREMENT, event TEXT NOT NULL);
+		INSERT INTO outbox (event) VALUES ('{"kind":"message","account_id":"x:1","message_id":"old"}')`); err != nil {
+		t.Fatal(err)
+	}
+	db.Close()
+	for range 2 { // and opened again, the column is there already
+		out, err := OpenOutbox(path)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if got, _ := out.Next(10, []string{"x:1"}); len(got) != 1 {
+			t.Fatalf("what an older outbox kept: %v", got)
+		}
+		out.Close()
 	}
 }

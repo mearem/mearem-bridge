@@ -19,6 +19,10 @@ import (
 // Outbox keeps every event until its reader says it has stored it. The
 // bridge counts a message as delivered the moment the stand-in returns, so
 // an event that existed only in a pipe would be lost with the reader.
+//
+// A reader may say which accounts it will not take for now (`hold`): what
+// is read of them is kept here, however far the cursor has gone past it,
+// and handed over the day they are held no longer.
 type Outbox struct {
 	db   *sql.DB
 	lock sync.Mutex
@@ -44,6 +48,12 @@ func OpenOutbox(path string) (*Outbox, error) {
 	if err != nil {
 		return nil, fmt.Errorf("outbox: %w", err)
 	}
+	// The account an event is of, for one that can be held back: a chat or a
+	// message. What an account says of itself is nobody's to hold.
+	if _, err = db.Exec(`ALTER TABLE outbox ADD COLUMN account TEXT NOT NULL DEFAULT ''`); err != nil &&
+		!strings.Contains(err.Error(), "duplicate column") {
+		return nil, fmt.Errorf("outbox: %w", err)
+	}
 	_, err = db.Exec(`CREATE TABLE IF NOT EXISTS meta (key TEXT PRIMARY KEY, value TEXT NOT NULL)`)
 	if err != nil {
 		return nil, fmt.Errorf("outbox: %w", err)
@@ -67,8 +77,12 @@ func (o *Outbox) Add(event *ChatEvent) error {
 	if err != nil {
 		return err
 	}
+	account := event.AccountID
+	if event.Kind == KindAccount {
+		account = ""
+	}
 	o.lock.Lock()
-	_, err = o.db.Exec(`INSERT INTO outbox (event) VALUES (?)`, string(data))
+	_, err = o.db.Exec(`INSERT INTO outbox (event, account) VALUES (?, ?)`, string(data), account)
 	o.lock.Unlock()
 	if err != nil {
 		return fmt.Errorf("outbox: %w", err)
@@ -80,11 +94,28 @@ func (o *Outbox) Add(event *ChatEvent) error {
 	return nil
 }
 
-// After returns up to limit events later than the cursor, oldest first.
-func (o *Outbox) After(cursor int64, limit int) ([]Queued, error) {
+// notOf is the condition that leaves the held accounts' events out, and
+// what it is asked with.
+func notOf(hold []string) (string, []any) {
+	if len(hold) == 0 {
+		return "", nil
+	}
+	args := make([]any, len(hold))
+	for i, account := range hold {
+		args[i] = account
+	}
+	return " AND account NOT IN (?" + strings.Repeat(", ?", len(hold)-1) + ")", args
+}
+
+// Next returns up to limit of the events kept that are not of an account
+// in hold, oldest first. Every one that is kept is still to be handed
+// over: what was stored is forgotten, so what is left from before the
+// reader's cursor is what was held back while its account was.
+func (o *Outbox) Next(limit int, hold []string) ([]Queued, error) {
 	o.lock.Lock()
 	defer o.lock.Unlock()
-	rows, err := o.db.Query(`SELECT seq, event FROM outbox WHERE seq > ? ORDER BY seq LIMIT ?`, cursor, limit)
+	where, args := notOf(hold)
+	rows, err := o.db.Query(`SELECT seq, event FROM outbox WHERE 1 = 1`+where+` ORDER BY seq LIMIT ?`, append(args, limit)...)
 	if err != nil {
 		return nil, err
 	}
@@ -103,10 +134,20 @@ func (o *Outbox) After(cursor int64, limit int) ([]Queued, error) {
 }
 
 // Forget drops the events up to the cursor: their reader has stored them.
-func (o *Outbox) Forget(cursor int64) error {
+// Those of an account in hold were not handed over, and are kept.
+func (o *Outbox) Forget(cursor int64, hold []string) error {
 	o.lock.Lock()
 	defer o.lock.Unlock()
-	_, err := o.db.Exec(`DELETE FROM outbox WHERE seq <= ?`, cursor)
+	where, args := notOf(hold)
+	_, err := o.db.Exec(`DELETE FROM outbox WHERE seq <= ?`+where, append([]any{cursor}, args...)...)
+	return err
+}
+
+// Drop forgets what is kept of an account that is gone: nobody will ask for it.
+func (o *Outbox) Drop(account string) error {
+	o.lock.Lock()
+	defer o.lock.Unlock()
+	_, err := o.db.Exec(`DELETE FROM outbox WHERE account = ?`, account)
 	return err
 }
 

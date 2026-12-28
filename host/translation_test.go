@@ -148,9 +148,16 @@ func (b *bridged) next(atLeast int) []ChatEvent {
 	deadline := time.Now().Add(10 * time.Second)
 	var queued []Queued
 	for stable := 0; time.Now().Before(deadline); {
-		now, err := b.host.out.After(b.read, 1000)
+		all, err := b.host.out.Next(100000, nil)
 		if err != nil {
 			b.t.Fatal(err)
+		}
+		// Nothing is forgotten here: what was read before is passed over.
+		now := all[:0:0]
+		for _, q := range all {
+			if q.Seq > b.read {
+				now = append(now, q)
+			}
 		}
 		if len(now) >= atLeast && len(now) == len(queued) {
 			if stable++; stable >= 6 {

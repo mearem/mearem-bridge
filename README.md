@@ -132,7 +132,7 @@ One JSON object a line. `mearem-bridge-whatsapp <state directory>` (or
 |---|---|
 | `hello {protocol}` | Refused if the protocol is not this one. |
 | `accounts` | The accounts signed in: `account_id`, `user_name`, `status`. |
-| `subscribe {since}` | Send every event after the cursor, a batch at a time. |
+| `subscribe {since, hold}` | Send every event after the cursor, a batch at a time. `hold` names accounts whose chats and messages are not to be sent for now: they are kept, however far the cursor goes, and sent once a later `subscribe` no longer names the account. What an account says of itself (its name, its state) is sent all the same. |
 | `ack {cursor}` | The batch that came with this cursor is stored: send the next. |
 | `login.flows`, `login.start {flow_id}`, `login.wait`, `login.submit {input}`, `login.cookies {cookies}`, `login.cancel` | bridgev2's login steps, passed through as they are (a QR code, a field, cookies). WhatsApp's is a QR code (`qr`); Telegram's is a QR code (`qr`) or the account's number and the code Telegram sends (`phone`), either followed by the account's password if it has one. Instagram's is a signed-in browser's cookies (`instagram`), or the account's username and password (`instagram-password`, `android`) and what Instagram asks after them. X's is a signed-in browser's cookies (`cookies`), then the passcode of the account's Chat. |
 | `logout {account_id}` | Signs out, and removes the linked device at the network. |
