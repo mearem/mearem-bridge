@@ -19,7 +19,10 @@ type ChatEvent struct {
 
 	// account
 	UserName string `json:"user_name,omitempty"`
-	Status   string `json:"status,omitempty"`
+	// What the network knows the account by, where it has such a thing: its
+	// username with an "@" before it, or else its phone number.
+	Handle string `json:"handle,omitempty"`
+	Status string `json:"status,omitempty"`
 
 	// chat, and every kind below it
 	ChatID       string     `json:"chat_id,omitempty"`

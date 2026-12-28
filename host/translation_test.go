@@ -238,7 +238,7 @@ const (
 func TestWhatABridgesChatsAndMessagesBecome(t *testing.T) {
 	b := newBridged(t)
 	expect(t, "signing in", b.next(1),
-		`{"kind":"account","account_id":"whatsapp:14155550100","network":"WhatsApp","user_name":"Me","status":"connected"}`)
+		`{"kind":"account","account_id":"whatsapp:14155550100","network":"WhatsApp","user_name":"Me","handle":"+14155550100","status":"connected"}`)
 
 	// A first message makes the chat: who is in it, each with the number the
 	// network gave, and a chat of two named after the other person.
@@ -338,5 +338,27 @@ func TestNothingOfAChatThatIsLeftOutIsPassedOn(t *testing.T) {
 	again := b.next(1)
 	if len(again) != 1 || again[0].NativeID != "120363@g.us" || again[0].Type != TypeLeftOut {
 		t.Errorf("said at a start: %+v", again)
+	}
+}
+
+// An account is known by its username where the network has those, by its
+// number where it goes by those, and by neither where the connector gives
+// only its name.
+func TestWhatAnAccountIsKnownBy(t *testing.T) {
+	for _, c := range []struct {
+		profile status.RemoteProfile
+		called  string
+		want    string
+	}{
+		{status.RemoteProfile{Name: "Ann Lee", Username: "annlee"}, "annlee", "@annlee"},
+		{status.RemoteProfile{Name: "Ann Lee", Username: "@annlee", Phone: "+14155550100"}, "", "@annlee"},
+		{status.RemoteProfile{Name: "Ann Lee", Phone: "+14155550100"}, "Ann Lee", "+14155550100"},
+		{status.RemoteProfile{Name: "Ann Lee"}, "+14155550100", "+14155550100"},
+		{status.RemoteProfile{Name: "Ann Lee"}, "Ann Lee", ""},
+		{status.RemoteProfile{}, "", ""},
+	} {
+		if got := handle(c.profile, c.called); got != c.want {
+			t.Errorf("%+v, called %q: known by %q, not %q", c.profile, c.called, got, c.want)
+		}
 	}
 }
