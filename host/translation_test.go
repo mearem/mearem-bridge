@@ -190,6 +190,18 @@ func (b *bridged) say(chat networkid.PortalID, id networkid.MessageID, from netw
 	})
 }
 
+// nameThenMessage is the three events of a first message in a chat of two,
+// with the chat's name before the message. The bridge names such a chat
+// after the other person once it has made it, while the message is on its
+// way: which of the two is handed over first is not the same every time,
+// and their reader stores each whichever comes first.
+func nameThenMessage(events []ChatEvent) []ChatEvent {
+	if len(events) == 3 && events[1].Kind == KindMessage && events[2].Kind == KindChat {
+		events[1], events[2] = events[2], events[1]
+	}
+	return events
+}
+
 // expect compares what was handed over with what its reader is promised,
 // each event as the line of JSON it crosses the pipe as.
 func expect(t *testing.T, what string, got []ChatEvent, want ...string) {
@@ -231,7 +243,7 @@ func TestWhatABridgesChatsAndMessagesBecome(t *testing.T) {
 	// A first message makes the chat: who is in it, each with the number the
 	// network gave, and a chat of two named after the other person.
 	b.say("201@lid", "m1", ann, firstDay+1, &event.MessageEventContent{MsgType: text, Body: "Lunch Friday?"})
-	expect(t, "a first message", b.next(3),
+	expect(t, "a first message", nameThenMessage(b.next(3)),
 		`{"kind":"chat",`+dm+`,"title":"Ann Lee","type":"single","participants":[`+meIn+`,`+annIn+`]}`,
 		`{"kind":"chat",`+dm+`,"title":"Ann Lee","type":"single"}`,
 		`{"kind":"message",`+dm+`,"message_id":"m1",`+fromAnn+`,"date":1800000001,"message_type":"TEXT","text":"Lunch Friday?"}`)
@@ -304,21 +316,22 @@ func TestNothingOfAChatThatIsLeftOutIsPassedOn(t *testing.T) {
 	b.next(1)
 	b.host.matrix.leaveOut = func(portal *bridgev2.Portal) bool { return portal.ID == "120363@g.us" }
 
-	b.say("120363@g.us", "n1", ann, firstDay+1, &event.MessageEventContent{MsgType: text, Body: "Today's headlines"})
+	// The other chat first, and all of it before the one left out: with both
+	// under way at once, whether it is named as it is made or just after
+	// depends on which the bridge came to first, and so does the count.
 	b.say("201@lid", "m1", ann, firstDay+2, &event.MessageEventContent{MsgType: text, Body: "Lunch Friday?"})
-	var kept, left int
-	for _, e := range b.next(4) {
-		if e.NativeID != "120363@g.us" {
-			kept++
-			continue
-		}
-		left++
-		if e.Kind != KindChat || e.Type != TypeLeftOut || e.Title != "" || e.Participants != nil || e.Text != "" {
+	if kept := nameThenMessage(b.next(3)); len(kept) != 3 || kept[2].Kind != KindMessage || kept[2].MessageID != "m1" {
+		t.Fatalf("of the chat that is read: %+v", kept)
+	}
+	b.say("120363@g.us", "n1", ann, firstDay+1, &event.MessageEventContent{MsgType: text, Body: "Today's headlines"})
+	left := b.next(1)
+	if len(left) == 0 {
+		t.Fatal("the chat left out was not said to be")
+	}
+	for _, e := range left {
+		if e.NativeID != "120363@g.us" || e.Kind != KindChat || e.Type != TypeLeftOut || e.Title != "" || e.Participants != nil || e.Text != "" {
 			t.Errorf("passed on of a chat that is left out: %+v", e)
 		}
-	}
-	if left == 0 || kept != 3 {
-		t.Errorf("%d events of the chat left out and %d of the other, want some and 3", left, kept)
 	}
 
 	b.host.matrix.sayLeftOut(context.Background())
