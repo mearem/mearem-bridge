@@ -127,7 +127,11 @@ on from where it was after a restart.
   messages are fetched as a conversation is first seen. They follow through
   the queue, the newest conversation first, twenty messages a request and a
   request every 20 seconds. A person's picture is fetched once, from
-  LinkedIn's media servers, and dropped, as for Instagram.
+  LinkedIn's media servers, and dropped, as for Instagram. The connector
+  lists the primary inbox: a conversation archived later goes on being
+  read (`archive_tag`), but one that was already archived, or is under
+  "Other", when the account is connected is not found until something is
+  said in it.
 
 ## Building
 
@@ -162,7 +166,9 @@ is given without the code it files it under.
 
 An event is kept until it is acknowledged, so a reader that stops half way
 loses nothing; it may be sent the same event twice and must store it once.
-The events are described in `host/events.go`. Ids name the network and the
+The events are described in `host/events.go`. A chat of two is titled by
+the other person, and a group nobody named by the others in it ("Ann Lee,
+Bob Wu and 3 others"). Ids name the network and the
 account: an account is `whatsapp:<number>`, a chat `whatsapp:<number>:<the
 network's id of the chat>`, a person `whatsapp:<the network's id of them>`.
 

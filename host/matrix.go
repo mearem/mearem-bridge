@@ -297,7 +297,39 @@ func (m *Matrix) chat(ctx context.Context, portal *bridgev2.Portal, members []id
 	}
 	// The bridge names them in no order: the same chat is said the same way each time.
 	sort.Slice(evt.Participants, func(i, j int) bool { return evt.Participants[i].UserID < evt.Participants[j].UserID })
+	if evt.Title == "" && evt.Type == "group" {
+		// A group nobody named (LinkedIn's and Instagram's mostly are) is
+		// called by who is in it, as the network's own app calls it.
+		var others []string
+		for _, who := range evt.Participants {
+			if !who.IsSelf {
+				others = append(others, who.Name)
+			}
+		}
+		evt.Title = titleOf(others)
+	}
 	return evt
+}
+
+// titleOf is what a group with no name is called: the others in it, the
+// first three by name and the rest by how many. Nobody with a name, nothing.
+func titleOf(others []string) string {
+	var names []string
+	for _, name := range others {
+		if name = strings.TrimSpace(name); name != "" {
+			names = append(names, name)
+		}
+	}
+	switch {
+	case len(names) == 0:
+		return ""
+	case len(names) == 1:
+		return names[0]
+	case len(names) <= 3:
+		return strings.Join(names[:len(names)-1], ", ") + " and " + names[len(names)-1]
+	default:
+		return strings.Join(names[:2], ", ") + fmt.Sprintf(" and %d others", len(names)-2)
+	}
 }
 
 var messageTypes = map[event.MessageType]string{
@@ -405,6 +437,11 @@ func (i *intent) SendState(ctx context.Context, roomID id.RoomID, evtType event.
 			if evt := i.m.chat(ctx, portal, nil); evt != nil && evt.Type != TypeLeftOut {
 				if name, ok := content.Parsed.(*event.RoomNameEventContent); ok && name.Name != "" {
 					evt.Title = name.Name
+				}
+				// Named nothing, there is nothing to say: who is in it is
+				// not known here, and a name made of them is left as it was.
+				if evt.Title == "" {
+					return &mautrix.RespSendEvent{EventID: i.m.eventID()}, nil
 				}
 				if err = i.m.emit(evt); err != nil {
 					return nil, err

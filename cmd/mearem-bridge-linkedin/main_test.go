@@ -27,6 +27,10 @@ func TestTheConfigIsOneTheConnectorAccepts(t *testing.T) {
 	if cfg.Sync.CreateLimit != 0 || cfg.Sync.UpdateLimit != 0 {
 		t.Errorf("the conversations read are %+v", cfg.Sync)
 	}
+	// A conversation that is archived is still followed.
+	if cfg.ArchiveTag == "" {
+		t.Error("an archived conversation is no longer followed")
+	}
 	// A name is the person's or the company's, with no network after it.
 	for params, want := range map[connector.DisplaynameParams]string{
 		{FirstName: "Ann", LastName: "Lee"}:                       "Ann Lee",
