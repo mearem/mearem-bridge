@@ -31,6 +31,11 @@ const config = `
 # A person is called their name, and a company page its own. The example
 # adds " (LinkedIn)" to each, for a Matrix client's list of every network.
 displayname_template: '{{ with .Organization }}{{ . }}{{ else }}{{ .FirstName }} {{ .LastName }}{{ end }}'
+# A conversation its owner archives goes on being read. Without a tag the
+# connector stops following one that leaves the inbox; the tag itself means
+# nothing here. (It lists the inbox only: a conversation already archived
+# when the account is connected is not found until something is said in it.)
+archive_tag: m.lowpriority
 sync:
     # Every conversation of the inbox is read when the account is connected.
     # Upstream creates 10, for a Matrix client's room list; an index wants

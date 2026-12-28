@@ -219,3 +219,19 @@ func TestAnOutboxFromBeforeAccountsWereNamedIsStillRead(t *testing.T) {
 		out.Close()
 	}
 }
+
+// A group nobody named is called by who is in it.
+func TestAGroupWithNoNameIsCalledByWhoIsInIt(t *testing.T) {
+	for want, others := range map[string][]string{
+		"":                             {},
+		"Ann Lee":                      {"Ann Lee"},
+		"Ann Lee and Bob Wu":           {"Ann Lee", "Bob Wu"},
+		"Ann Lee, Bob Wu and Cy Diaz":  {"Ann Lee", " Bob Wu ", "", "Cy Diaz"},
+		"Ann Lee, Bob Wu and 2 others": {"Ann Lee", "Bob Wu", "Cy Diaz", "Di Ek"},
+		"Ann Lee, Bob Wu and 9 others": {"Ann Lee", "Bob Wu", "c", "d", "e", "f", "g", "h", "i", "j", "k"},
+	} {
+		if got := titleOf(others); got != want {
+			t.Errorf("%v is called %q, not %q", others, got, want)
+		}
+	}
+}

@@ -64,6 +64,15 @@ var chats = map[networkid.PortalID]*bridgev2.ChatInfo{
 			{EventSender: bridgev2.EventSender{IsFromMe: true, Sender: me}},
 		}},
 	},
+	// A group nobody named, as LinkedIn's and Instagram's mostly are.
+	"120364@g.us": {
+		Type: ptr.Ptr(database.RoomTypeDefault),
+		Members: &bridgev2.ChatMemberList{IsFull: true, Members: []bridgev2.ChatMember{
+			{EventSender: bridgev2.EventSender{Sender: ann}},
+			{EventSender: bridgev2.EventSender{Sender: bo}},
+			{EventSender: bridgev2.EventSender{IsFromMe: true, Sender: me}},
+		}},
+	},
 }
 
 func (fakeNetwork) Init(*bridgev2.Bridge)       {}
@@ -300,6 +309,18 @@ func TestWhatABridgesChatsAndMessagesBecome(t *testing.T) {
 		ChatInfoChange: &bridgev2.ChatInfoChange{ChatInfo: &bridgev2.ChatInfo{Name: ptr.Ptr("Hiking and biking")}}})
 	expect(t, "a group renamed", b.next(1),
 		`{"kind":"chat",`+group+`,"title":"Hiking and biking","type":"group"}`)
+}
+
+// A group with no name is called by the others in it, in the order they are
+// listed in, and never by nothing.
+func TestAGroupNobodyNamedIsCalledByTheOthersInIt(t *testing.T) {
+	b := newBridged(t)
+	b.next(1)
+	const unnamed = `"account_id":"whatsapp:14155550100","network":"WhatsApp","chat_id":"whatsapp:14155550100:120364@g.us","native_id":"120364@g.us"`
+	b.say("120364@g.us", "u1", bo, firstDay+1, &event.MessageEventContent{MsgType: text, Body: "Hello both"})
+	expect(t, "a group with no name", b.next(2),
+		`{"kind":"chat",`+unnamed+`,"title":"Ann Lee and Bo","type":"group","participants":[`+meIn+`,`+annIn+`,`+boIn+`]}`,
+		`{"kind":"message",`+unnamed+`,"message_id":"u1",`+fromBo+`,"date":1800000001,"message_type":"TEXT","text":"Hello both"}`)
 }
 
 func TestWhatWasHandedOverIsNotHandedOverAgainAfterARestart(t *testing.T) {
