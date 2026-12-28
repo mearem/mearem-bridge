@@ -20,6 +20,27 @@ for module in $(go version -m bin/mearem-bridge-* | awk '$1 == "dep" || $1 == "=
       printf '\n' >> "$OUT"
     done
   fi
+  # One module is known to carry no licence file, and is built in all the
+  # same (decided 2026-12-27): Instagram's connector needs it. It is Beeper's
+  # copy of part of golang.org/x/crypto. Most of its files say "Copyright The
+  # Go Authors", "a BSD-style license that can be found in the LICENSE file",
+  # which is x/crypto's and is given here for them; two that Beeper added say
+  # nothing, and that is said too. Named one by one: any other module
+  # without a licence still stops this.
+  case "$module" in
+    github.com/beeper/poly1305@*)
+      go_licence=$(go list -m -f '{{.Dir}}' golang.org/x/crypto)/LICENSE
+      if [ "$found" = 0 ] && [ -n "$dir" ] && [ -f "$go_licence" ]; then
+        found=1
+        printf '%s\n%s\n%s\n' "================================================================================" \
+          "$module (no licence file of its own)" "================================================================================" >> "$OUT"
+        printf '%s\n\n' "This module is published without a licence file. Its files that carry a notice say \"Copyright The Go Authors\" and name the BSD-style licence of golang.org/x/crypto, which follows. These files of it carry no notice:" >> "$OUT"
+        (cd "$dir" && grep -rL --include='*.go' --include='*.s' 'The Go Authors' . | sed 's|^\./|  |' | sort) >> "$OUT"
+        printf '\n' >> "$OUT"
+        cat "$go_licence" >> "$OUT"
+        printf '\n' >> "$OUT"
+      fi ;;
+  esac
   if [ "$found" = 0 ]; then
     echo "no licence file found for $module" >&2
     missing=1

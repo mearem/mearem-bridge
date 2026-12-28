@@ -15,8 +15,9 @@ started it.
 It is the part of [mearem](https://mearem.com) that reads a chat network
 directly. mearem is a Mac app that keeps an index of your own mail and chats
 on your own Mac; this program is how it can read your WhatsApp account as a
-linked device, or your Telegram account as one more of its devices, without
-Beeper or any server in between.
+linked device, your Telegram account as one more of its devices, or your
+Instagram direct messages as a browser you signed in with, without Beeper or
+any server in between.
 
 ## What it does and does not do
 
@@ -26,7 +27,7 @@ Beeper or any server in between.
 - It reads. It has no method that sends a message.
 - Attachments are kept by name only: nothing is downloaded, and nobody's
   avatar is fetched.
-- Sessions (the keys of the linked device) are kept in the state directory
+- Sessions (the keys of the linked device, or a browser's cookies) are kept in the state directory
   you name, in SQLite, unencrypted. Protect that directory as you would the
   account.
 
@@ -39,6 +40,7 @@ account can be restricted for it. That is yours to weigh.
 |---|---|---|
 | `mearem-bridge-whatsapp` | WhatsApp | `go.mau.fi/mautrix-whatsapp` v0.2612.0 |
 | `mearem-bridge-telegram` | Telegram | `go.mau.fi/mautrix-telegram` v0.2612.0 |
+| `mearem-bridge-instagram` | Instagram | `go.mau.fi/mautrix-meta` v0.2612.0 (its `igconnector`) |
 
 Telegram asks every program that speaks its API to name itself with an
 `api_id` and `api_hash` of its own, which whoever distributes the program
@@ -47,6 +49,18 @@ repository: `mearem-bridge-telegram` takes them from its environment,
 `MEAREM_TELEGRAM_API_ID` and `MEAREM_TELEGRAM_API_HASH`, and does not start
 without them. Secret chats, which Telegram keeps on the device they were
 started on, it cannot read.
+
+Instagram has no linked devices. `mearem-bridge-instagram` is signed in one
+of three ways, as its connector offers them: with the session cookies of a
+browser signed in to instagram.com, handed over once with `login.cookies`
+(`sessionid`, `csrftoken` and `ds_user_id`, and five more if the browser has
+them); or with the account's username and password, typed into whatever
+started the program and passed to Instagram's own sign-in, the web one
+(`instagram-password`) or the Android app's (`android`). The program keeps
+no password, only the session Instagram answers with. The session is ended
+by Instagram when it chooses, and the account then says `bad_credentials`
+until it is signed in again. The browser's way is the one mearem uses, and
+the one that has been tried on an account.
 
 ## How much history is read
 
@@ -64,19 +78,25 @@ on from where it was after a restart.
   passed on, and the reader is told to drop what it held of one
   (`left_out`). The bridge still syncs it, having no setting not to, and is
   asked for one batch of its history at most.
+- **Instagram** gives a browser the latest page of its conversations as it
+  opens, each with its latest messages; the rest of the inbox is then asked
+  for, a page every ten seconds. A reel, a story or a post that was shared
+  is kept as what the message says of it and is not fetched. A person's
+  picture is fetched once, from Instagram's media servers, and dropped: the
+  connector has no setting not to.
 
 ## Building
 
 Go 1.26 or later (an older `go` fetches it) and a C compiler:
 
-    ./build.sh          # writes bin/mearem-bridge-whatsapp and bin/mearem-bridge-telegram
+    ./build.sh          # writes bin/mearem-bridge-whatsapp, -telegram and -instagram
     ./notices.sh        # writes bin/THIRD-PARTY-NOTICES.txt, to hand on with the programs
     GOEXPERIMENT=jsonv2 go test ./...
 
 ## The protocol
 
 One JSON object a line. `mearem-bridge-whatsapp <state directory>` (or
-`-telegram`), then:
+`-telegram`, `-instagram`), then:
 
     → {"id": 1, "method": "hello", "params": {"protocol": 1}}
     ← {"id": 1, "result": {"protocol": 1, "network": "whatsapp", "name": "WhatsApp", "version": "…"}}
@@ -90,7 +110,7 @@ One JSON object a line. `mearem-bridge-whatsapp <state directory>` (or
 | `accounts` | The accounts signed in: `account_id`, `user_name`, `status`. |
 | `subscribe {since}` | Send every event after the cursor, a batch at a time. |
 | `ack {cursor}` | The batch that came with this cursor is stored: send the next. |
-| `login.flows`, `login.start {flow_id}`, `login.wait`, `login.submit {input}`, `login.cookies {cookies}`, `login.cancel` | bridgev2's login steps, passed through as they are (a QR code, a field, cookies). WhatsApp's is a QR code (`qr`); Telegram's is a QR code (`qr`) or the account's number and the code Telegram sends (`phone`), either followed by the account's password if it has one. |
+| `login.flows`, `login.start {flow_id}`, `login.wait`, `login.submit {input}`, `login.cookies {cookies}`, `login.cancel` | bridgev2's login steps, passed through as they are (a QR code, a field, cookies). WhatsApp's is a QR code (`qr`); Telegram's is a QR code (`qr`) or the account's number and the code Telegram sends (`phone`), either followed by the account's password if it has one. Instagram's is a signed-in browser's cookies (`instagram`), or the account's username and password (`instagram-password`, `android`) and what Instagram asks after them. |
 | `logout {account_id}` | Signs out, and removes the linked device at the network. |
 
 An `error` is what went wrong in words for a person: a connector's refusal
