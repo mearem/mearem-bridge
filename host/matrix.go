@@ -139,8 +139,25 @@ func (m *Matrix) SendBridgeStatus(ctx context.Context, state *status.BridgeState
 		name = state.RemoteName
 	}
 	m.emit(&ChatEvent{Kind: KindAccount, AccountID: m.accountID(state.RemoteID), Network: m.display,
-		UserName: name, Status: accountStatus(state)})
+		UserName: name, Handle: handle(state.RemoteProfile, state.RemoteName), Status: accountStatus(state)})
 	return nil
+}
+
+// handle is what the network knows an account by, as a person would write
+// it: "@annlee" where it has usernames, the number where it goes by those,
+// or what the connector calls the account where that is not its name
+// already. Nothing where there is none of them.
+func handle(profile status.RemoteProfile, called string) string {
+	if username := strings.TrimLeft(strings.TrimSpace(profile.Username), "@"); username != "" {
+		return "@" + username
+	}
+	if phone := strings.TrimSpace(profile.Phone); phone != "" {
+		return phone
+	}
+	if called = strings.TrimSpace(called); called != profile.Name {
+		return called
+	}
+	return ""
 }
 func (m *Matrix) SendMessageStatus(ctx context.Context, st *bridgev2.MessageStatus, evt *bridgev2.MessageStatusEventInfo) {
 }
