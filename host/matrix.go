@@ -362,7 +362,31 @@ func words(content *event.MessageEventContent) (kind, text string, attachments [
 // message turns one event the bridge "sent to a room" into a message, an
 // edit or a delete. What it is about comes from the bridge's own record of
 // the message (MessageMeta), never from a Matrix id.
+// disappeared is the message the bridge removes of its own accord, when its
+// sender set it to disappear and the time has come: nil if it is no message
+// the bridge knows.
+func (m *Matrix) disappeared(ctx context.Context, content *event.Content) *database.Message {
+	redaction, ok := content.Parsed.(*event.RedactionEventContent)
+	if !ok || redaction.Redacts == "" {
+		return nil
+	}
+	part, err := m.br.DB.Message.GetPartByMXID(ctx, redaction.Redacts)
+	if err != nil {
+		m.log.Err(err).Msg("A message that disappeared was not found")
+		return nil
+	}
+	return part
+}
+
 func (m *Matrix) message(ctx context.Context, evtType event.Type, content *event.Content, extra *bridgev2.MatrixSendExtra) error {
+	if content != nil && evtType.Type == event.EventRedaction.Type && (extra == nil || extra.MessageMeta == nil) {
+		// A message whose time ran out (a disappearing message, or one to be
+		// seen once): the bridge removes it by the name it was given here,
+		// and says no more of it. Which message that was, the bridge knows.
+		if gone := m.disappeared(ctx, content); gone != nil {
+			extra = &bridgev2.MatrixSendExtra{MessageMeta: gone}
+		}
+	}
 	if extra == nil || extra.MessageMeta == nil || content == nil {
 		return nil // a reaction, a receipt, a notice of the bridge's own
 	}
