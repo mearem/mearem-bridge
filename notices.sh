@@ -46,5 +46,30 @@ for module in $(go version -m bin/mearem-bridge-* | awk '$1 == "dep" || $1 == "=
     missing=1
   fi
 done
+# Signal's program has libsignal built into it, which is no Go module:
+# Signal's own library (AGPL-3.0-only), and the Rust crates it is made of.
+# Signal keeps the licences of those for each form it ships the library in;
+# the one built here (libsignal-ffi) is the one its iOS app carries.
+if [ -f bin/mearem-bridge-signal ]; then
+  libsignal=$(dirname "$(dirname "$(./libsignal.sh)")")
+  printf '%s
+%s
+%s
+' "================================================================================" \
+    "libsignal $(basename "$libsignal" | sed 's/^libsignal-//') (github.com/signalapp/libsignal) (LICENSE)" "================================================================================" >> "$OUT"
+  cat "$libsignal/LICENSE" >> "$OUT"
+  printf '\n' >> "$OUT"
+  python3 - "$libsignal/acknowledgments/acknowledgments-ios.plist" >> "$OUT" <<'PY' || missing=1
+import plistlib, sys
+with open(sys.argv[1], "rb") as file:
+    entries = plistlib.load(file)["PreferenceSpecifiers"]
+crates = [e for e in entries if e.get("License")]
+if not crates:
+    sys.exit("no licences found in libsignal's acknowledgments")
+rule = "=" * 80
+for e in crates:
+    print(f"{rule}\nlibsignal: {e['Title']} ({e['License']})\n{rule}\n{e['FooterText'].strip(chr(10))}\n")
+PY
+fi
 echo "$OUT: $(grep -c '^=\{80\}$' "$OUT" | awk '{print $1 / 2}') licence files"
 exit $missing

@@ -82,7 +82,7 @@ func (fakeNetwork) GetName() bridgev2.BridgeName {
 }
 func (fakeNetwork) GetDBMetaTypes() database.MetaTypes { return database.MetaTypes{} }
 func (fakeNetwork) GetCapabilities() *bridgev2.NetworkGeneralCapabilities {
-	return &bridgev2.NetworkGeneralCapabilities{}
+	return &bridgev2.NetworkGeneralCapabilities{DisappearingMessages: true}
 }
 func (fakeNetwork) GetConfig() (string, any, configupgrade.Upgrader) { return "", nil, nil }
 func (fakeNetwork) LoadUserLogin(ctx context.Context, login *bridgev2.UserLogin) error {
@@ -321,6 +321,29 @@ func TestAGroupNobodyNamedIsCalledByTheOthersInIt(t *testing.T) {
 	expect(t, "a group with no name", b.next(2),
 		`{"kind":"chat",`+unnamed+`,"title":"Ann Lee and Bo","type":"group","participants":[`+meIn+`,`+annIn+`,`+boIn+`]}`,
 		`{"kind":"message",`+unnamed+`,"message_id":"u1",`+fromBo+`,"date":1800000001,"message_type":"TEXT","text":"Hello both"}`)
+}
+
+// A message its sender set to disappear is gone from here too once its time
+// is up: the bridge removes it without saying which message of the network's
+// it was, and its reader is still told to delete that one.
+func TestAMessageSetToDisappearIsDeletedWhenItsTimeIsUp(t *testing.T) {
+	b := newBridged(t)
+	b.next(1)
+	b.say("201@lid", "m1", ann, firstDay+1, &event.MessageEventContent{MsgType: text, Body: "Lunch Friday?"})
+	b.next(3)
+	b.login.QueueRemoteEvent(&simplevent.Message[string]{
+		EventMeta: b.meta(bridgev2.RemoteEventMessage, "201@lid", ann, firstDay+2), ID: "m2", Data: "The code is 4711",
+		ConvertMessageFunc: func(_ context.Context, _ *bridgev2.Portal, _ bridgev2.MatrixAPI, words string) (*bridgev2.ConvertedMessage, error) {
+			return &bridgev2.ConvertedMessage{
+				Parts: []*bridgev2.ConvertedMessagePart{{Type: event.EventMessage, Content: &event.MessageEventContent{MsgType: text, Body: words}}},
+				Disappear: database.DisappearingSetting{
+					Type: event.DisappearingTypeAfterSend, Timer: time.Second, DisappearAt: time.Now().Add(time.Second)},
+			}, nil
+		},
+	})
+	expect(t, "a message set to disappear, and its time being up", b.next(2),
+		`{"kind":"message",`+dm+`,"message_id":"m2",`+fromAnn+`,"date":1800000002,"message_type":"TEXT","text":"The code is 4711"}`,
+		`{"kind":"delete",`+dm+`,"message_id":"m2"}`)
 }
 
 func TestWhatWasHandedOverIsNotHandedOverAgainAfterARestart(t *testing.T) {

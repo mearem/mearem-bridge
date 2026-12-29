@@ -15,9 +15,9 @@ started it.
 It is the part of [mearem](https://mearem.com) that reads a chat network
 directly. mearem is a Mac app that keeps an index of your own mail and chats
 on your own Mac; this program is how it can read your WhatsApp account as a
-linked device, your Telegram account as one more of its devices, or your
-messages on Instagram, on X or on LinkedIn as a browser you signed in with,
-without Beeper or any server in between.
+or your Signal account as a linked device, your Telegram account as one more
+of its devices, or your messages on Instagram, on X or on LinkedIn as a
+browser you signed in with, without Beeper or any server in between.
 
 ## What it does and does not do
 
@@ -27,10 +27,13 @@ without Beeper or any server in between.
 - It reads. It has no method that sends a message.
 - Attachments are kept by name only: nothing is downloaded, and nobody's
   avatar is fetched.
+- A message its sender set to disappear is deleted here when its time is
+  up: the reader is told to delete it, as it is told of any other delete.
 - Sessions (the keys of the linked device, or a browser's cookies, and for X
   the keys of the account's encrypted conversations) are kept in the state
   directory you name, in SQLite, unencrypted. Protect that directory as you
-  would the account.
+  would the account. For Signal it also holds what the phone transferred of
+  the account's history, until it has been read.
 
 Using a chat network this way may be against its terms of service, and an
 account can be restricted for it. That is yours to weigh.
@@ -43,6 +46,7 @@ account can be restricted for it. That is yours to weigh.
 | `mearem-bridge-telegram` | Telegram | `go.mau.fi/mautrix-telegram` v0.2612.0 |
 | `mearem-bridge-instagram` | Instagram | `go.mau.fi/mautrix-meta` v0.2612.0 (its `igconnector`) |
 | `mearem-bridge-x` | X (Twitter) | `go.mau.fi/mautrix-twitter` v0.2612.0 |
+| `mearem-bridge-signal` | Signal | `go.mau.fi/mautrix-signal` v0.2612.0, with [libsignal](https://github.com/signalapp/libsignal) v0.109.3 |
 | `mearem-bridge-linkedin` | LinkedIn | `go.mau.fi/mautrix-linkedin` at `095f5815` (2026-12-22), the first on this `bridgev2`; no release has it yet |
 
 Telegram asks every program that speaks its API to name itself with an
@@ -52,6 +56,19 @@ repository: `mearem-bridge-telegram` takes them from its environment,
 `MEAREM_TELEGRAM_API_ID` and `MEAREM_TELEGRAM_API_HASH`, and does not start
 without them. Secret chats, which Telegram keeps on the device they were
 started on, it cannot read.
+
+Signal is read as a linked device: the phone scans a code (Signal, then
+Settings, then Linked devices), and this program is listed there as
+`mearem`. Signal's servers keep no history, so a linked device has only what
+the phone transfers to it as it is linked, if its owner agrees to that on the
+phone, and what is said from then on. `mearem-bridge-signal` asks for the
+transfer, waits up to an hour for it, and keeps it in the state directory.
+It is the one program here with something native built in besides SQLite:
+libsignal, Signal's own library, in Rust and under the AGPL (version 3
+only), built from Signal's source by `libsignal.sh` at the version the
+connector names. The connector's authors note that an exception to
+libsignal's licence would have to be had from Signal; none is needed or
+claimed here, since this program is under the AGPL as a whole.
 
 Instagram has no linked devices. `mearem-bridge-instagram` is signed in one
 of three ways, as its connector offers them: with the session cookies of a
@@ -109,6 +126,11 @@ on from where it was after a restart.
   passed on, and the reader is told to drop what it held of one
   (`left_out`). The bridge still syncs it, having no setting not to, and is
   asked for one batch of its history at most.
+- **Signal** keeps none on its servers. What the phone transferred when the
+  device was linked is all there is, and reading it asks Signal for nothing:
+  it is on this Mac's disk by then. A phone that does not offer a transfer,
+  or an owner who declines it, leaves only what is said afterwards. An
+  attachment, a sticker or a person's picture is never fetched.
 - **Instagram** gives a browser the latest page of its conversations as it
   opens, each with its latest messages; the rest of the inbox is then asked
   for, a page every ten seconds. A reel, a story or a post that was shared
@@ -135,16 +157,23 @@ on from where it was after a restart.
 
 ## Building
 
-Go 1.26 or later (an older `go` fetches it) and a C compiler:
+Go 1.26 or later (an older `go` fetches it) and a C compiler; and for
+Signal's libsignal, Rust (`rustup`, which fetches the compiler libsignal
+names), CMake, `protoc` and a C++ compiler:
 
-    ./build.sh          # writes bin/mearem-bridge-whatsapp, -telegram, -instagram, -x and -linkedin
+    ./build.sh          # writes bin/mearem-bridge-whatsapp, -telegram, -signal, -instagram, -x and -linkedin
     ./notices.sh        # writes bin/THIRD-PARTY-NOTICES.txt, to hand on with the programs
-    GOEXPERIMENT=jsonv2 go test ./...
+    LIBRARY_PATH=$(./libsignal.sh) GOEXPERIMENT=jsonv2 go test ./...
+
+`libsignal.sh` builds libsignal once, from Signal's repository at the tag and
+commit written in it, into `~/Library/Caches/mearem-bridge` (or
+`LIBSIGNAL_CACHE`), and prints where the library is. The first build takes
+some minutes.
 
 ## The protocol
 
 One JSON object a line. `mearem-bridge-whatsapp <state directory>` (or
-`-telegram`, `-instagram`, `-x`, `-linkedin`), then:
+`-telegram`, `-signal`, `-instagram`, `-x`, `-linkedin`), then:
 
     → {"id": 1, "method": "hello", "params": {"protocol": 1}}
     ← {"id": 1, "result": {"protocol": 1, "network": "whatsapp", "name": "WhatsApp", "version": "…"}}
@@ -158,7 +187,7 @@ One JSON object a line. `mearem-bridge-whatsapp <state directory>` (or
 | `accounts` | The accounts signed in: `account_id`, `user_name`, `status`. |
 | `subscribe {since, hold}` | Send every event after the cursor, a batch at a time. `hold` names accounts whose chats and messages are not to be sent for now: they are kept, however far the cursor goes, and sent once a later `subscribe` no longer names the account. What an account says of itself (its name, its state) is sent all the same. |
 | `ack {cursor}` | The batch that came with this cursor is stored: send the next. |
-| `login.flows`, `login.start {flow_id}`, `login.wait`, `login.submit {input}`, `login.cookies {cookies}`, `login.cancel` | bridgev2's login steps, passed through as they are (a QR code, a field, cookies). WhatsApp's is a QR code (`qr`); Telegram's is a QR code (`qr`) or the account's number and the code Telegram sends (`phone`), either followed by the account's password if it has one. Instagram's is a signed-in browser's cookies (`instagram`), or the account's username and password (`instagram-password`, `android`) and what Instagram asks after them. X's is a signed-in browser's cookies (`cookies`), then the passcode of the account's Chat. LinkedIn's is a signed-in browser's headers (`cookies`). |
+| `login.flows`, `login.start {flow_id}`, `login.wait`, `login.submit {input}`, `login.cookies {cookies}`, `login.cancel` | bridgev2's login steps, passed through as they are (a QR code, a field, cookies). WhatsApp's is a QR code (`qr`), and so is Signal's; Telegram's is a QR code (`qr`) or the account's number and the code Telegram sends (`phone`), either followed by the account's password if it has one. Instagram's is a signed-in browser's cookies (`instagram`), or the account's username and password (`instagram-password`, `android`) and what Instagram asks after them. X's is a signed-in browser's cookies (`cookies`), then the passcode of the account's Chat. LinkedIn's is a signed-in browser's headers (`cookies`). |
 | `logout {account_id}` | Signs out, and removes the linked device at the network. |
 
 An `error` is what went wrong in words for a person: a connector's refusal
@@ -175,7 +204,9 @@ network's id of the chat>`, a person `whatsapp:<the network's id of them>`.
 ## Licence
 
 GNU Affero General Public License, version 3 or later (`LICENSE`), as the
-connectors it links are. Copyright © 2026 Turbo Labs, LLC.
+connectors it links are. Copyright © 2026 Turbo Labs, LLC. `mearem-bridge-signal`
+also has libsignal built in, which Signal licenses under version 3 of the
+AGPL only: that program as built is under version 3.
 
 mearem itself is a separate program and is not covered by this licence: it
 starts this one and reads its output. Each version of mearem carries a tagged

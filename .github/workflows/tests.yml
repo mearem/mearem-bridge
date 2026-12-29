@@ -16,6 +16,18 @@ jobs:
       - uses: actions/setup-go@v5
         with:
           go-version-file: go.mod
+      # Signal's connector links libsignal, which is built from Signal's
+      # source at the version libsignal.sh names: some minutes the first
+      # time, and kept until that version changes.
+      - uses: actions/cache@v4
+        with:
+          path: ~/Library/Caches/mearem-bridge
+          key: libsignal-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('libsignal.sh') }}
+      - name: libsignal
+        run: |
+          command -v protoc >/dev/null || brew install protobuf
+          command -v cmake >/dev/null || brew install cmake
+          echo "LIBRARY_PATH=$(./libsignal.sh)" >> "$GITHUB_ENV"
       - name: Format
         run: test -z "$(gofmt -l .)"
       - name: Vet
