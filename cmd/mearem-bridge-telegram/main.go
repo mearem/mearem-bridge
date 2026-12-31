@@ -2,7 +2,8 @@
 // Copyright (C) 2026 Turbo Labs, LLC. GNU AGPL v3 or later; see LICENSE.
 
 // mearem-bridge-telegram reads one's own Telegram account as one more of its
-// devices, for the program that started it. Usage:
+// devices, for the program that started it, and can leave a draft in a chat
+// of it (draft.go); it sends nothing. Usage:
 //
 //	mearem-bridge-telegram <state directory>
 //
@@ -120,6 +121,7 @@ func main() {
 	}
 	os.Exit(host.Run(host.Options{
 		Network: &connector.TelegramConnector{}, NetworkConfig: network, BridgeConfig: bridgeConfig, LeaveOut: leaveOut,
+		Draft:    draft,
 		StateDir: os.Args[1], Version: Version, In: os.Stdin, Out: os.Stdout, Log: os.Stderr,
 	}))
 }

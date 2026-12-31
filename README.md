@@ -25,6 +25,10 @@ browser you signed in with, without Beeper or any server in between.
   standard input and output, and to the chat network; nothing else.
 - It stops when its input closes, so it never outlives what started it.
 - It reads. It has no method that sends a message.
+- For Telegram, which keeps a draft for each chat with the account, it can
+  put text in a chat's message box, unsent (`draft`). The draft waits there
+  on every device of the account until its owner sends it, changes it or
+  clears it in Telegram. A draft its owner wrote is left as it is.
 - Attachments are kept by name only: nothing is downloaded, and nobody's
   avatar is fetched.
 - A message its sender set to disappear is deleted here when its time is
@@ -176,7 +180,7 @@ One JSON object a line. `mearem-bridge-whatsapp <state directory>` (or
 `-telegram`, `-signal`, `-instagram`, `-x`, `-linkedin`), then:
 
     → {"id": 1, "method": "hello", "params": {"protocol": 1}}
-    ← {"id": 1, "result": {"protocol": 1, "network": "whatsapp", "name": "WhatsApp", "version": "…"}}
+    ← {"id": 1, "result": {"protocol": 1, "network": "whatsapp", "name": "WhatsApp", "version": "…", "drafts": false}}
     → {"id": 2, "method": "subscribe", "params": {"since": ""}}
     ← {"method": "events", "params": {"events": [ … ], "cursor": "ab12cd-200"}}
     → {"method": "ack", "params": {"cursor": "ab12cd-200"}}
@@ -189,6 +193,7 @@ One JSON object a line. `mearem-bridge-whatsapp <state directory>` (or
 | `ack {cursor}` | The batch that came with this cursor is stored: send the next. |
 | `login.flows`, `login.start {flow_id}`, `login.wait`, `login.submit {input}`, `login.cookies {cookies}`, `login.cancel` | bridgev2's login steps, passed through as they are (a QR code, a field, cookies). WhatsApp's is a QR code (`qr`), and so is Signal's; Telegram's is a QR code (`qr`) or the account's number and the code Telegram sends (`phone`), either followed by the account's password if it has one. Instagram's is a signed-in browser's cookies (`instagram`), or the account's username and password (`instagram-password`, `android`) and what Instagram asks after them. X's is a signed-in browser's cookies (`cookies`), then the passcode of the account's Chat. LinkedIn's is a signed-in browser's headers (`cookies`). |
 | `logout {account_id}` | Signs out, and removes the linked device at the network. |
+| `draft {account_id, chat_id, text, replaces}` | Only where `hello` answered `"drafts": true` (Telegram). Puts the text in the chat's message box at the network, unsent, and answers `{"saved": true}`. If a draft is there that is neither this text nor one of `replaces` (what the reader put there before), it is its owner's own: it is left, and the answer is `{"saved": false}`. A forum's topic takes none yet. |
 
 An `error` is what went wrong in words for a person: a connector's refusal
 is given without the code it files it under.

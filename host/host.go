@@ -14,7 +14,9 @@
 //
 // Methods: hello, accounts, subscribe {since, hold}, ack {cursor}, login.flows,
 // login.start {flow_id}, login.wait, login.submit {input}, login.cookies
-// {cookies}, login.cancel, logout {account_id}. After subscribe the host
+// {cookies}, login.cancel, logout {account_id}, and where the network keeps
+// drafts (hello says so) draft {account_id, chat_id, text, replaces}. After
+// subscribe the host
 // sends "events", one batch at a time: the next comes when the last was
 // acknowledged with its cursor, and an event is kept until then.
 package host
@@ -40,6 +42,7 @@ import (
 	"maunium.net/go/mautrix/bridgev2"
 	"maunium.net/go/mautrix/bridgev2/bridgeconfig"
 	"maunium.net/go/mautrix/bridgev2/commands"
+	"maunium.net/go/mautrix/bridgev2/networkid"
 )
 
 const Protocol = 1
@@ -61,6 +64,13 @@ type Options struct {
 	// chat event of type "left_out" tells the reader to drop what it holds
 	// of it. Optional: a network with nothing to leave out gives none.
 	LeaveOut func(portal *bridgev2.Portal) bool
+	// Puts text in the message box of a chat at the network, unsent, for a
+	// network that keeps drafts there (Telegram does, for every device of
+	// the account). It leaves a draft that is someone's own: one that is
+	// neither empty, nor the text, nor one of `replaces`, which are what the
+	// reader put there before; then it answers false. Optional: without it
+	// the host has no "draft" method, and hello says so.
+	Draft func(ctx context.Context, login *bridgev2.UserLogin, portal *bridgev2.Portal, text string, replaces []string) (bool, error)
 	// Where the sessions and the outbox are kept. Created private to the user.
 	StateDir string
 	Version  string
@@ -248,7 +258,7 @@ func (h *Host) handle(ctx context.Context, req *request) (any, error) {
 		}
 		name := h.opts.Network.GetName()
 		return map[string]any{"protocol": Protocol, "network": name.NetworkID, "name": name.DisplayName,
-			"version": h.opts.Version}, nil
+			"version": h.opts.Version, "drafts": h.opts.Draft != nil}, nil
 	case "accounts":
 		return h.accounts(), nil
 	case "subscribe":
@@ -299,8 +309,61 @@ func (h *Host) handle(ctx context.Context, req *request) (any, error) {
 			}
 		}
 		return nil, fmt.Errorf("no account %q", p.AccountID)
+	case "draft":
+		var p struct {
+			AccountID string   `json:"account_id"`
+			ChatID    string   `json:"chat_id"`
+			Text      string   `json:"text"`
+			Replaces  []string `json:"replaces"`
+		}
+		if err := params(&p); err != nil {
+			return nil, err
+		}
+		saved, err := h.draft(ctx, p.AccountID, p.ChatID, p.Text, p.Replaces)
+		if err != nil {
+			return nil, err
+		}
+		return map[string]any{"saved": saved}, nil
 	}
 	return nil, fmt.Errorf("no method %q", req.Method)
+}
+
+// draft puts text in a chat's message box at the network, unsent: false if
+// a draft that is its owner's own was there, and was left. Nothing here
+// sends: what is done with a draft is done in the network's own app.
+func (h *Host) draft(ctx context.Context, accountID, chatID, text string, replaces []string) (bool, error) {
+	if h.opts.Draft == nil {
+		return false, fmt.Errorf("%s keeps no drafts to put one in", h.opts.Network.GetName().DisplayName)
+	}
+	if strings.TrimSpace(text) == "" {
+		return false, errors.New("a draft has text")
+	}
+	native, ok := strings.CutPrefix(chatID, accountID+":")
+	if !ok || native == "" {
+		return false, fmt.Errorf("chat %q is not one of account %q", chatID, accountID)
+	}
+	for _, login := range h.br.GetAllCachedUserLogins() {
+		if h.matrix.accountID(login.ID) != accountID {
+			continue
+		}
+		// A chat is the account's own where the bridge keeps each account's
+		// apart, and anybody's where it does not.
+		for _, receiver := range []networkid.UserLoginID{login.ID, ""} {
+			portal, err := h.br.GetExistingPortalByKey(ctx, networkid.PortalKey{ID: networkid.PortalID(native), Receiver: receiver})
+			if err != nil {
+				return false, err
+			}
+			if portal == nil {
+				continue
+			}
+			if h.matrix.leftOut(portal) {
+				break
+			}
+			return h.opts.Draft(ctx, login, portal, text, replaces)
+		}
+		return false, fmt.Errorf("no chat %q", chatID)
+	}
+	return false, fmt.Errorf("no account %q", accountID)
 }
 
 func (h *Host) accounts() []map[string]any {
