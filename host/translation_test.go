@@ -413,3 +413,75 @@ func TestWhatAnAccountIsKnownBy(t *testing.T) {
 		}
 	}
 }
+
+// A draft is put in a chat of an account the host knows, by whatever the
+// network gave for it, and in no other: a network that keeps no drafts has
+// no such method, and a chat that is left out takes none.
+func TestADraftGoesToAChatTheHostKnows(t *testing.T) {
+	b := newBridged(t)
+	b.next(1)
+	b.say("201@lid", "m1", ann, firstDay+1, &event.MessageEventContent{MsgType: text, Body: "Lunch Friday?"})
+	b.say("120363@g.us", "g1", bo, firstDay+2, &event.MessageEventContent{MsgType: text, Body: "Saturday, 8am"})
+	b.next(6)
+	ctx := context.Background()
+	const account = "whatsapp:14155550100"
+
+	if _, err := b.host.draft(ctx, account, account+":201@lid", "Yes, noon?", nil); err == nil || !strings.Contains(err.Error(), "keeps no drafts") {
+		t.Fatalf("a network that keeps no drafts: %v", err)
+	}
+	if hello, err := b.host.handle(ctx, &request{Method: "hello", Params: json.RawMessage(`{"protocol":1}`)}); err != nil ||
+		hello.(map[string]any)["drafts"] != false {
+		t.Fatalf("hello of a network that keeps no drafts: %v %v", hello, err)
+	}
+
+	type put struct {
+		chat     networkid.PortalID
+		text     string
+		replaces []string
+	}
+	var puts []put
+	b.host.opts.Draft = func(_ context.Context, login *bridgev2.UserLogin, portal *bridgev2.Portal, text string, replaces []string) (bool, error) {
+		if login != b.login {
+			t.Errorf("the draft was another account's: %v", login.ID)
+		}
+		puts = append(puts, put{portal.ID, text, replaces})
+		return text != "mine is there", nil
+	}
+	if hello, _ := b.host.handle(ctx, &request{Method: "hello", Params: json.RawMessage(`{"protocol":1}`)}); hello.(map[string]any)["drafts"] != true {
+		t.Fatalf("hello of a network that keeps drafts: %v", hello)
+	}
+	answer, err := b.host.handle(ctx, &request{Method: "draft", Params: json.RawMessage(
+		`{"account_id":"whatsapp:14155550100","chat_id":"whatsapp:14155550100:201@lid","text":"Yes, noon?","replaces":["Yes."]}`)})
+	if err != nil || answer.(map[string]any)["saved"] != true {
+		t.Fatalf("a draft: %v %v", answer, err)
+	}
+	if len(puts) != 1 || puts[0].chat != "201@lid" || puts[0].text != "Yes, noon?" || len(puts[0].replaces) != 1 {
+		t.Fatalf("what was put: %+v", puts)
+	}
+	// Its owner's own draft was there: left, and said to have been.
+	if saved, err := b.host.draft(ctx, account, account+":201@lid", "mine is there", nil); err != nil || saved {
+		t.Fatalf("over its owner's own: %v %v", saved, err)
+	}
+	for what, c := range map[string][2]string{
+		"no text":                  {account + ":201@lid", "  "},
+		"a chat nobody has seen":   {account + ":999@lid", "Hello"},
+		"a chat of another's":      {"whatsapp:1999:201@lid", "Hello"},
+		"an account with no chat":  {account, "Hello"},
+		"another network's chat":   {"telegram:14155550100:201@lid", "Hello"},
+		"a chat with nothing more": {account + ":", "Hello"},
+	} {
+		if _, err := b.host.draft(ctx, account, c[0], c[1], nil); err == nil {
+			t.Errorf("%s took a draft", what)
+		}
+	}
+	if _, err := b.host.draft(ctx, "whatsapp:1999", "whatsapp:1999:201@lid", "Hello", nil); err == nil {
+		t.Error("an account nobody signed in to took a draft")
+	}
+	b.host.matrix.leaveOut = func(portal *bridgev2.Portal) bool { return portal.ID == "120363@g.us" }
+	if _, err := b.host.draft(ctx, account, account+":120363@g.us", "Hello", nil); err == nil {
+		t.Error("a chat that is left out took a draft")
+	}
+	if len(puts) != 2 {
+		t.Errorf("drafts put: %+v", puts)
+	}
+}
